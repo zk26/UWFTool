@@ -71,28 +71,22 @@ namespace UwfTeacher
             ControlBox = false;
             Text = title;          // 无边框不显示标题，留给任务切换与排查用
             BackColor = Ui.CardBg;
-            ClientSize = new Size(460, 188);
+            ClientSize = new Size(460, 180);
             Font = Ui.F9;
 
-            Panel accent = new Panel();
-            accent.Dock = DockStyle.Top;
-            accent.Height = 4;
-            accent.BackColor = Ui.Accent;
-            Controls.Add(accent);
-
-            _title = Ui.L(title, Ui.F10B, Ui.TextColor);
-            _title.Location = new Point(24, 22);
-            _title.Size = new Size(412, 24);
+            _title = Ui.L(title, Ui.F12B, Ui.TextColor);
+            _title.Location = new Point(24, 20);
+            _title.Size = new Size(412, 26);
             Controls.Add(_title);
 
             // 三行高度：复制安装包时要显示“312 / 698 MB (45%)、4.2 MB/s、约剩 1 分 12 秒”这类细节
             _text = Ui.Wrap(text, Ui.F9, Ui.Muted);
-            _text.Location = new Point(24, 50);
-            _text.Size = new Size(412, 58);
+            _text.Location = new Point(24, 52);
+            _text.Size = new Size(412, 46);
             Controls.Add(_text);
 
             _bar = new ThinBar();
-            _bar.Location = new Point(24, 118);
+            _bar.Location = new Point(24, 112);
             _bar.Size = new Size(296, 10);
             _bar.Max = Math.Max(1, total);
             _bar.Val = 0;
@@ -100,20 +94,20 @@ namespace UwfTeacher
             Controls.Add(_bar);
 
             _count = Ui.L(total > 0 ? "0 / " + total + " 台" : "", Ui.F85, Ui.Muted);
-            _count.Location = new Point(328, 111);
+            _count.Location = new Point(328, 105);
             _count.Size = new Size(108, 22);
             Controls.Add(_count);
 
             Label tip = Ui.L("正在执行，请等待；期间无法操作其他功能。", Ui.F85, Ui.MutedLight);
-            tip.Location = new Point(24, 146);
+            tip.Location = new Point(24, 142);
             tip.Size = new Size(300, 22);
             Controls.Add(tip);
 
             if (onCancel != null)
             {
                 _cancel = Ui.B("取消");
-                _cancel.Size = new Size(92, 36);
-                _cancel.Location = new Point(340, 138);
+                _cancel.Size = new Size(96, 36);
+                _cancel.Location = new Point(340, 132);
                 _cancel.Click += delegate
                 {
                     _cancel.Enabled = false;

@@ -29,11 +29,11 @@ namespace UwfTeacher
             MinimizeBox = false;
             MaximizeBox = false;
             ShowInTaskbar = false;
-            ClientSize = new Size(560, 424);
+            ClientSize = new Size(560, 408);
             BackColor = Ui.CardBg;
 
             Label title = Ui.L("批量设置保护层（UWF 缓存）", Ui.F12B, Ui.TextColor);
-            title.Location = new Point(20, 14);
+            title.Location = new Point(20, 12);
             Controls.Add(title);
 
             string cur;
@@ -47,13 +47,13 @@ namespace UwfTeacher
             {
                 cur = "当前参考：未知（先在总览点「刷新全部状态」就能带出参考值）。下面按 4 GB 预设填好，可自行改。";
             }
-            Label curL = Ui.Wrap(cur + "\r\n将应用到勾选的 " + machineCount + " 台计算机。", Ui.F9, Ui.Muted);
+            Label curL = Ui.Wrap(cur + "\r\n将应用到勾选的 " + machineCount + " 台计算机。", Ui.F9, Ui.TextColor);
             curL.Location = new Point(20, 44);
-            curL.Size = new Size(520, 44);
+            curL.Size = new Size(520, 48);
             Controls.Add(curL);
 
             Label presetL = Ui.L("常用预设", Ui.F9B, Ui.TextColor);
-            presetL.Location = new Point(20, 98);
+            presetL.Location = new Point(20, 108);
             Controls.Add(presetL);
 
             string[] presetNames = { "2 GB", "4 GB", "8 GB", "16 GB" };
@@ -62,7 +62,7 @@ namespace UwfTeacher
             {
                 Button b = Ui.B(presetNames[i]);
                 b.Size = new Size(76, 30);
-                b.Location = new Point(112 + i * 86, 94);
+                b.Location = new Point(112 + i * 86, 102);
                 int sz = presetSizes[i];
                 b.Click += delegate
                 {
@@ -74,28 +74,28 @@ namespace UwfTeacher
             }
 
             int rowY = 142;
-            Label l1 = Ui.L("上限（MB）", Ui.F9, Ui.TextColor);
-            l1.Location = new Point(20, rowY + 4);
+            Label l1 = Ui.L("上限（MB）", Ui.F85, Ui.Muted);
+            l1.Location = new Point(20, rowY);
             Controls.Add(l1);
-            _size = NewNum(132, rowY, curMax > 0 ? curMax : 4096);
+            _size = NewNum(20, rowY + 18, curMax > 0 ? curMax : 4096);
 
-            Label l2 = Ui.L("警告阈值（MB）", Ui.F9, Ui.TextColor);
-            l2.Location = new Point(20, rowY + 40);
+            Label l2 = Ui.L("警告阈值（MB）", Ui.F85, Ui.Muted);
+            l2.Location = new Point(150, rowY);
             Controls.Add(l2);
-            _warn = NewNum(132, rowY + 36, curWarn > 0 ? curWarn : WarnOf(curMax > 0 ? curMax : 4096));
+            _warn = NewNum(150, rowY + 18, curWarn > 0 ? curWarn : WarnOf(curMax > 0 ? curMax : 4096));
 
-            Label l3 = Ui.L("严重阈值（MB）", Ui.F9, Ui.TextColor);
-            l3.Location = new Point(20, rowY + 76);
+            Label l3 = Ui.L("严重阈值（MB）", Ui.F85, Ui.Muted);
+            l3.Location = new Point(280, rowY);
             Controls.Add(l3);
-            _crit = NewNum(132, rowY + 72, curCrit > 0 ? curCrit : CritOf(curMax > 0 ? curMax : 4096));
+            _crit = NewNum(280, rowY + 18, curCrit > 0 ? curCrit : CritOf(curMax > 0 ? curMax : 4096));
 
             Label side = Ui.Wrap(
                 "上限：写入能占用的最大缓存；缓存写满后写入会失败，严重时重启会黑屏。\r\n" +
                 "警告 / 严重阈值：占用达到这两个值时事件日志会提醒，方便提前清理。\r\n" +
                 "要求：警告 ≤ 上限，严重 ≤ 上限，严重 ≥ 警告。",
                 Ui.F85, Ui.Muted);
-            side.Location = new Point(240, rowY + 2);
-            side.Size = new Size(300, 108);
+            side.Location = new Point(20, rowY + 56);
+            side.Size = new Size(520, 50);
             Controls.Add(side);
 
             Label note = Ui.Wrap(
@@ -105,13 +105,13 @@ namespace UwfTeacher
                 "• 改动重启后生效（和本机「磁盘与缓存」页一样）。\r\n" +
                 "• 机房建议 4–8 GB；内存紧张就用磁盘 DISK 类型并配 4 GB 以上。",
                 Ui.F85, Ui.Muted);
-            note.Location = new Point(20, rowY + 118);
-            note.Size = new Size(520, 118);
+            note.Location = new Point(20, rowY + 114);
+            note.Size = new Size(520, 82);
             Controls.Add(note);
 
-            Button ok = Ui.B("确定设置");
-            ok.Size = new Size(120, 32);
-            ok.Location = new Point(300, 376);
+            Button ok = Ui.B("确定设置", true);
+            ok.Size = new Size(120, 36);
+            ok.Location = new Point(316, 352);
             ok.Click += delegate
             {
                 int size = (int)_size.Value, warn = (int)_warn.Value, crit = (int)_crit.Value;
@@ -130,8 +130,8 @@ namespace UwfTeacher
             Controls.Add(ok);
 
             Button cancel = Ui.B("取消");
-            cancel.Size = new Size(96, 32);
-            cancel.Location = new Point(432, 376);
+            cancel.Size = new Size(96, 36);
+            cancel.Location = new Point(444, 352);
             cancel.Click += delegate { Close(); };
             CancelButton = cancel;
             Controls.Add(cancel);

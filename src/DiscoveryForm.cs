@@ -48,7 +48,7 @@ namespace UwfTeacher
             Text = "搜索学生机 · 自动发现局域网里的 UWF 机器";
             Font = Ui.F9;
             StartPosition = FormStartPosition.CenterParent;
-            ClientSize = new Size(900, 640);
+            ClientSize = new Size(900, 624);
             MinimumSize = new Size(800, 560);
             BackColor = Ui.Bg;
 
@@ -57,7 +57,7 @@ namespace UwfTeacher
             root.ColumnCount = 1;
             root.RowCount = 4;
             root.BackColor = Ui.Bg;
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 172));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 156));
             root.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, 56));
@@ -68,10 +68,6 @@ namespace UwfTeacher
             top.Dock = DockStyle.Fill;
             top.Margin = new Padding(14, 12, 14, 4);
             top.BackColor = Ui.CardBg;
-            top.Paint += delegate(object s, PaintEventArgs e)
-            {
-                using (Pen p = new Pen(Ui.Border)) e.Graphics.DrawRectangle(p, 0, 0, top.Width - 1, top.Height - 1);
-            };
             root.Controls.Add(top, 0, 0);
 
             Label l = Ui.L("要扫描的范围（每行一个；支持网段 / 区间 / CIDR）", Ui.F9B, Ui.TextColor);
@@ -79,16 +75,16 @@ namespace UwfTeacher
             top.Controls.Add(l);
 
             Label hint = Ui.L("例：192.168.1.    192.168.1.10-60    192.168.1.0/24", Ui.F85, Ui.Muted);
-            hint.Location = new Point(250, 12);
+            hint.Location = new Point(370, 12);
             top.Controls.Add(hint);
 
             _prefixes = new TextBox();
             Ui.StyleInput(_prefixes);
             _prefixes.Multiline = true;
             _prefixes.ScrollBars = ScrollBars.Vertical;
-            _prefixes.Height = 92;
+            _prefixes.Height = 78;
             _prefixes.Location = new Point(14, 34);
-            _prefixes.Width = 600;
+            _prefixes.Width = 620;
             _prefixes.Text = string.Join("\r\n", LocalPrefixes().ToArray());
             _prefixes.TextChanged += delegate { UpdatePreview(); };
             top.Controls.Add(_prefixes);
@@ -112,7 +108,7 @@ namespace UwfTeacher
 
             _preview = Ui.Wrap("", Ui.F85, Ui.Muted);
             _preview.Location = new Point(628, 76);
-            _preview.Size = new Size(236, 40);
+            _preview.Size = new Size(236, 44);
             _preview.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             top.Controls.Add(_preview);
 
@@ -128,8 +124,8 @@ namespace UwfTeacher
 
             Label foot = Ui.Wrap("扫描分两步：先探测在线（ping / TCP 端口 / ARP），再用 WMI 确认是否装了 UWF。禁 ping 的机器也能被发现。",
                                  Ui.F85, Ui.MutedLight);
-            foot.Location = new Point(14, 130);
-            foot.Size = new Size(820, 20);
+            foot.Location = new Point(14, 116);
+            foot.Size = new Size(830, 20);
             top.Controls.Add(foot);
 
             // 表格
@@ -137,6 +133,8 @@ namespace UwfTeacher
             _grid.Dock = DockStyle.Fill;
             _grid.Margin = new Padding(14, 4, 14, 4);
             Ui.StyleGrid(_grid);
+            _grid.RowTemplate.Height = 32;
+            _grid.ColumnHeadersHeight = 36;
             _grid.MultiSelect = false;
             _grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
             _grid.ShowCellToolTips = true;

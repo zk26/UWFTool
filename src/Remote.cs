@@ -1509,6 +1509,128 @@ namespace UwfTeacher
             return r;
         }
 
+        // ---------------------------------------------------------------- installed apps / uninstall
+
+        public class RemoteAppInfo
+        {
+            public string Name = "";
+            public string Version = "";
+            public string Publisher = "";
+            public string UninstallString = "";
+            public string QuietUninstallString = "";
+            public bool WindowsInstaller;
+        }
+
+        /// <summary>
+        /// 扫目标机上的已安装程序：读卸载注册表（HKLM/HKCU × 64/32 位）。
+        /// 不用 Win32_Product——它每次查询都会触发 MSI 修复校验，又慢又可能弹修复。
+        /// </summary>
+        public static List<RemoteAppInfo> ScanInstalledApps(RemoteTarget t, int timeoutMs, out string error)
+        {
+            error = "";
+            List<RemoteAppInfo> list = new List<RemoteAppInfo>();
+            UwfResult r = Exec(t, EncodedPowerShell(BuildScanAppsScript()), timeoutMs);
+            if (r.TimedOut)
+            {
+                error = "扫描超时（" + (timeoutMs / 1000) + " 秒）。";
+                return list;
+            }
+            if (r.ExitCode != 0 && r.All.Trim().Length == 0)
+            {
+                error = Ui.Short(r.All.Length > 0 ? r.All : "执行扫描脚本失败", 200);
+                return list;
+            }
+
+            // 同名条目会重复（64/32 位注册表各一份）：合并，优先保留带卸载命令的那条
+            Dictionary<string, RemoteAppInfo> byName = new Dictionary<string, RemoteAppInfo>(StringComparer.OrdinalIgnoreCase);
+            foreach (string raw in r.All.Split('\n'))
+            {
+                string line = raw.Trim();
+                if (!line.StartsWith("APP|")) continue;
+                RemoteAppInfo a = ParseAppLine(line.Substring(4));
+                if (a == null || a.Name.Length == 0) continue;
+
+                RemoteAppInfo prev;
+                if (byName.TryGetValue(a.Name, out prev))
+                {
+                    if (prev.UninstallString.Length == 0 && a.UninstallString.Length > 0) byName[a.Name] = a;
+                }
+                else byName[a.Name] = a;
+            }
+            list.AddRange(byName.Values);
+            list.Sort(delegate(RemoteAppInfo x, RemoteAppInfo y) { return string.Compare(x.Name, y.Name, StringComparison.CurrentCultureIgnoreCase); });
+            return list;
+        }
+
+        private static string BuildScanAppsScript()
+        {
+            StringBuilder ps = new StringBuilder();
+            ps.AppendLine("$ErrorActionPreference='SilentlyContinue'");
+            ps.AppendLine("$ks='HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*',");
+            ps.AppendLine("'HKLM:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*',");
+            ps.AppendLine("'HKCU:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*',");
+            ps.AppendLine("'HKCU:\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*'");
+            ps.AppendLine("Get-ItemProperty $ks | ForEach-Object {");
+            ps.AppendLine("  $n=$_.DisplayName; if($n -and $_.SystemComponent -ne 1){");
+            ps.AppendLine("    $u=[string]$_.UninstallString; $q=[string]$_.QuietUninstallString;");
+            ps.AppendLine("    $v=[string]$_.DisplayVersion; $p=[string]$_.Publisher;");
+            ps.AppendLine("    $f=0; if($_.WindowsInstaller -eq 1){$f=2};");
+            ps.AppendLine("    ('APP|'+($n -replace '\\|','/')+'|'+($v -replace '\\|','/')+'|'+($p -replace '\\|','/')+'|'+($u -replace '\\|','/')+'|'+($q -replace '\\|','/')+'|'+$f)");
+            ps.AppendLine("  } }");
+            return ps.ToString();
+        }
+
+        private static RemoteAppInfo ParseAppLine(string body)
+        {
+            string[] parts = body.Split('|');
+            if (parts.Length < 6) return null;
+            RemoteAppInfo a = new RemoteAppInfo();
+            a.Name = parts[0].Trim();
+            a.Version = parts[1].Trim();
+            a.Publisher = parts[2].Trim();
+            a.UninstallString = parts[3].Trim();
+            a.QuietUninstallString = parts[4].Trim();
+            int flags;
+            int.TryParse(parts[5].Trim(), out flags);
+            a.WindowsInstaller = (flags & 2) != 0;
+            return a;
+        }
+
+        /// <summary>
+        /// 按程序条目拼远程卸载命令行：有 QuietUninstallString 直接用；MSI 转成 msiexec /x {GUID} /quiet；
+        /// Inno（unins000.exe）补 /VERYSILENT。识别不出就原样跑 UninstallString，老师可在附加参数里补 /S 等。
+        /// </summary>
+        public static string BuildUninstallCommand(RemoteAppInfo app, bool silent, string extraArgs)
+        {
+            string q = (app.QuietUninstallString ?? "").Trim();
+            string u = (app.UninstallString ?? "").Trim();
+            string extra = (extraArgs ?? "").Trim();
+            string cmd;
+
+            if (app.WindowsInstaller || Regex.IsMatch(u, @"msiexec(\.exe)?\s", RegexOptions.IgnoreCase))
+            {
+                Match m = Regex.Match(u, @"\{[0-9A-Fa-f\-]{36}\}");
+                if (m.Success) cmd = "msiexec.exe /x " + m.Value + (silent ? " /quiet /norestart" : "");
+                else if (q.Length > 0 && silent) cmd = q;
+                else cmd = u.Length > 0 ? u : q;
+            }
+            else if (silent && q.Length > 0)
+            {
+                cmd = q;
+            }
+            else if (silent && Regex.IsMatch(u, @"unins\d{3,}\.exe", RegexOptions.IgnoreCase))
+            {
+                cmd = u + " /VERYSILENT /SUPPRESSMSGBOXES /NORESTART";
+            }
+            else
+            {
+                cmd = u.Length > 0 ? u : q;
+            }
+
+            if (extra.Length > 0) cmd = cmd.Length > 0 ? cmd + " " + extra : extra;
+            return cmd;
+        }
+
         public static UwfResult AddFileExclusion(RemoteTarget t, string path)
         {
             return Exec(t, "uwfmgr.exe file add-exclusion \"" + CmdText(path) + "\"", 90000);

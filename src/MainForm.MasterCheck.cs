@@ -16,6 +16,7 @@ namespace UwfTeacher
             public string Category;
             public Label Icon;
             public Label Status;
+            public Button Fix;
         }
 
         private readonly List<MasterCheckRow> _mcRows = new List<MasterCheckRow>();
@@ -44,80 +45,109 @@ namespace UwfTeacher
             FlowLayoutPanel stack = Ui.Stack();
             page.Controls.Add(stack);
 
-            Card sum = new Card("检测结果", 252);
-            _mcSummary = Ui.L("尚未检测", Ui.F15B, Ui.TextColor);
-            _mcSummary.Location = new Point(0, 0);
-            sum.Body.Controls.Add(_mcSummary);
+            // ---- 动作栏：左侧一行状态摘要，右侧主操作按钮组
+            Panel bar = new Panel();
+            bar.Dock = DockStyle.Top;
+            bar.Height = 64;
+            bar.BackColor = Ui.Bg;
+            bar.Tag = "wide";
+            bar.Margin = new Padding(0, 0, 0, 12);
 
-            _mcHint = Ui.Wrap("点「重新检测」看看本机（母盘）有没有放行 WMI / SMB。", Ui.F9, Ui.Muted);
+            _mcSummary = Ui.L("尚未检测", Ui.F12B, Ui.TextColor);
+            _mcSummary.Location = new Point(0, 2);
+            bar.Controls.Add(_mcSummary);
+
+            _mcHint = Ui.Wrap("", Ui.F85, Ui.Muted);
             _mcHint.Location = new Point(0, 34);
-            _mcHint.Size = new Size(900, 20);
-            sum.Body.Controls.Add(_mcHint);
+            _mcHint.Size = new Size(400, 18);
+            bar.Controls.Add(_mcHint);
 
-            _mcDetail = Ui.Wrap("", Ui.F85, Ui.Muted);
-            _mcDetail.Location = new Point(0, 58);
-            _mcDetail.Size = new Size(900, 44);
-            sum.Body.Controls.Add(_mcDetail);
+            FlowLayoutPanel ops = new FlowLayoutPanel();
+            ops.Dock = DockStyle.Right;
+            ops.Height = 64;
+            ops.FlowDirection = FlowDirection.LeftToRight;
+            ops.WrapContents = false;
+            ops.BackColor = Ui.Bg;
 
-            _mcRunBtn = Ui.B("重新检测", true);
-            _mcRunBtn.Location = new Point(0, 108);
-            _mcRunBtn.Width = 110;
-            _mcRunBtn.Height = 32;
+            _mcRunBtn = Ui.B("一键检测", true);
+            _mcRunBtn.Width = 96;
+            _mcRunBtn.Height = 36;
+            _mcRunBtn.Margin = new Padding(0, 14, 10, 0);
             _mcRunBtn.Click += delegate { RunMasterCheck(); };
-            sum.Body.Controls.Add(_mcRunBtn);
+            ops.Controls.Add(_mcRunBtn);
 
-            _mcFixBtn = Ui.B("一键放行修复");
-            _mcFixBtn.Location = new Point(122, 108);
-            _mcFixBtn.Width = 130;
-            _mcFixBtn.Height = 32;
+            _mcFixBtn = Ui.B("一键修复", true);
+            _mcFixBtn.Width = 96;
+            _mcFixBtn.Height = 36;
+            _mcFixBtn.Margin = new Padding(0, 14, 18, 0);
             _mcFixBtn.Click += delegate { FixMasterRelease(); };
-            sum.Body.Controls.Add(_mcFixBtn);
+            ops.Controls.Add(_mcFixBtn);
 
-            Button gen = Ui.B("生成启用远程管理.cmd");
-            gen.Location = new Point(264, 108);
-            gen.Width = 190;
+            Button gen = Ui.Ghost("生成准备脚本");
+            gen.Width = 116;
             gen.Height = 32;
+            gen.Margin = new Padding(0, 16, 10, 0);
             gen.Click += delegate { SavePrepScript(); };
-            sum.Body.Controls.Add(gen);
+            _mcTip.SetToolTip(gen, "生成「启用远程管理.cmd」，学生机以管理员身份运行一次");
+            ops.Controls.Add(gen);
 
-            Button toInventory = Ui.B("去机器清单");
-            toInventory.Location = new Point(466, 108);
-            toInventory.Width = 110;
+            Button toInventory = Ui.Ghost("去机器清单");
+            toInventory.Width = 100;
             toInventory.Height = 32;
-            toInventory.Click += delegate { SelectPage(2); };
-            sum.Body.Controls.Add(toInventory);
+            toInventory.Margin = new Padding(0, 16, 0, 0);
+            toInventory.Click += delegate { SelectPage(1); };
+            ops.Controls.Add(toInventory);
 
-            Label tip = Ui.Wrap("做母盘前先放行、全部 ✓ 再对拷；克隆出去的每台机器都靠这些通道被远程管理。", Ui.F85, Ui.MutedLight);
-            tip.Location = new Point(0, 150);
-            tip.Size = new Size(980, 20);
-            sum.Body.Controls.Add(tip);
-            stack.Controls.Add(sum);
+            int opsW = 0;
+            foreach (Control c in ops.Controls) opsW += c.Width + c.Margin.Horizontal;
+            ops.Width = opsW;
 
+            bar.Controls.Add(ops);
+            stack.Controls.Add(bar);
+
+            // ---- 检查清单：逐行 项目名 + 状态 Pill + 修复按钮
             _mcListCard = new Card("放行检查清单", 640);
             _mcList = new TableLayoutPanel();
-            _mcList.Dock = DockStyle.Fill;
+            _mcList.Dock = DockStyle.Top;
             _mcList.Margin = new Padding(0);
             _mcList.BackColor = Ui.CardBg;
-            _mcList.ColumnCount = 4;
-            _mcList.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 36));
-            _mcList.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 210));
+            _mcList.ColumnCount = 5;
+            _mcList.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 30));
+            _mcList.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 190));
             _mcList.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-            _mcList.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 320));
+            _mcList.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 152));
+            _mcList.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 64));
             _mcListCard.Body.Controls.Add(_mcList);
+
+            Label legend = Ui.Wrap("绿 = 已放行 · 橙 ! = 建议项 · 红 × = 必须处理；两类检查全部通过再做母盘。", Ui.F85, Ui.Muted);
+            legend.Dock = DockStyle.Bottom;
+            legend.Height = 26;
+            _mcListCard.Body.Controls.Add(legend);
             stack.Controls.Add(_mcListCard);
 
             BuildCheckRows();
 
-            Card how = new Card("怎么用这张表", 132);
-            Label ht = Ui.Wrap(
-                "远程管理（必需）：SMB / WMI / 防火墙 / 账号权限全绿，教师机才能批量读写这些机器。\r\n" +
-                "母盘保护（必需才算母盘就绪）：UWF 已开启、系统盘已在保护列表；否则克隆出去也不会还原。\r\n" +
-                "绿色 = 已放行；橙色 ! = 建议项；红色 × = 必须处理。",
-                Ui.F9, Ui.TextColor);
-            ht.Location = new Point(0, 0);
-            ht.Size = new Size(1000, 76);
-            how.Body.Controls.Add(ht);
-            stack.Controls.Add(how);
+            // ---- 原始输出：折叠成一张窄卡片，可展开看全文
+            Card detailCard = new Card("检测详情", 104);
+            _mcDetail = Ui.Wrap("", Ui.F85, Ui.Muted);
+            _mcDetail.Location = new Point(0, 2);
+            _mcDetail.Size = new Size(600, 38);
+            detailCard.Body.Controls.Add(_mcDetail);
+
+            Button detailToggle = Ui.Ghost("展开");
+            detailToggle.Width = 64;
+            detailToggle.Height = 26;
+            detailToggle.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            detailToggle.Location = new Point(detailCard.Body.Width - 72, 8);
+            detailToggle.Click += delegate
+            {
+                bool open = detailCard.Height > 150;
+                detailCard.Height = open ? 104 : 260;
+                _mcDetail.Size = new Size(_mcDetail.Width, open ? 38 : 194);
+                detailToggle.Text = open ? "展开" : "收起";
+            };
+            detailCard.Body.Controls.Add(detailToggle);
+            stack.Controls.Add(detailCard);
 
             return page;
         }
@@ -150,42 +180,46 @@ namespace UwfTeacher
             _mcList.ResumeLayout();
             int content = 0;
             foreach (RowStyle rs in _mcList.RowStyles) content += (int)rs.Height;
-            _mcListCard.Height = 46 + 8 + content + 20;
+            _mcList.Height = content;
+            _mcListCard.Height = 46 + 8 + content + 26 + 18;
         }
 
         private void AddHeaderRow(int row)
         {
             _mcList.RowCount++;
-            _mcList.RowStyles.Add(new RowStyle(SizeType.Absolute, 32));
+            _mcList.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
             Label h1 = Ui.L("", Ui.F85, Ui.Muted);
             Label h2 = Ui.L("检查项", Ui.F85, Ui.Muted);
             Label h3 = Ui.L("说明", Ui.F85, Ui.Muted);
-            Label h4 = Ui.L("结果", Ui.F85, Ui.Muted);
+            Label h4 = Ui.L("状态", Ui.F85, Ui.Muted);
+            Label h5 = Ui.L("修复", Ui.F85, Ui.Muted);
             h2.Dock = DockStyle.Fill; h2.TextAlign = ContentAlignment.MiddleLeft;
             h3.Dock = DockStyle.Fill; h3.TextAlign = ContentAlignment.MiddleLeft;
             h4.Dock = DockStyle.Fill; h4.TextAlign = ContentAlignment.MiddleLeft;
+            h5.Dock = DockStyle.Fill; h5.TextAlign = ContentAlignment.MiddleLeft;
             _mcList.Controls.Add(h1, 0, row);
             _mcList.Controls.Add(h2, 1, row);
             _mcList.Controls.Add(h3, 2, row);
             _mcList.Controls.Add(h4, 3, row);
+            _mcList.Controls.Add(h5, 4, row);
         }
 
         private void AddCategoryRow(int row, string category)
         {
             _mcList.RowCount++;
-            _mcList.RowStyles.Add(new RowStyle(SizeType.Absolute, 32));
-            Label cap = Ui.L(category == MasterAudit.CatMaster ? "母盘保护（母盘就绪必须全绿）" : "远程管理（教师机批量管理必需）",
-                             Ui.F85, Ui.Muted);
+            _mcList.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
+            Label cap = Ui.L(category == MasterAudit.CatMaster ? "母盘保护（做母盘前必须全绿）" : "远程管理（批量管理必需）",
+                             Ui.F9B, Ui.Muted);
             cap.Dock = DockStyle.Fill;
             cap.TextAlign = ContentAlignment.BottomLeft;
             _mcList.Controls.Add(cap, 0, row);
-            _mcList.SetColumnSpan(cap, 4);
+            _mcList.SetColumnSpan(cap, 5);
         }
 
         private void AddCheckRow(int row, AuditItem item)
         {
             _mcList.RowCount++;
-            _mcList.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
+            _mcList.RowStyles.Add(new RowStyle(SizeType.Absolute, 38));
 
             Label icon = Ui.L("…", Ui.F11B, Ui.MutedLight);
             icon.Dock = DockStyle.Fill;
@@ -204,17 +238,24 @@ namespace UwfTeacher
             ds.AutoEllipsis = true;
             _mcList.Controls.Add(ds, 2, row);
 
-            Label st = Ui.L(item.Required ? "待检测" : "建议项 · 待检测", Ui.F85, Ui.MutedLight);
-            st.Dock = DockStyle.Fill;
-            st.TextAlign = ContentAlignment.MiddleLeft;
-            st.AutoEllipsis = true;
+            Pill st = new Pill("待检测");
+            st.Margin = new Padding(2, 6, 2, 0);
             _mcList.Controls.Add(st, 3, row);
+
+            Button fix = Ui.Ghost("修复");
+            fix.Width = 56;
+            fix.Height = 24;
+            fix.Margin = new Padding(0, 7, 0, 0);
+            fix.Visible = false;
+            fix.Click += delegate { FixMasterRelease(); };
+            _mcList.Controls.Add(fix, 4, row);
 
             if (_mcTip != null)
             {
                 _mcTip.SetToolTip(nm, item.Name + "：" + item.Desc);
                 _mcTip.SetToolTip(ds, item.Desc);
                 _mcTip.SetToolTip(st, item.Required ? "必需项" : "建议项");
+                _mcTip.SetToolTip(fix, "运行「一键修复」处理所有未通过项");
             }
 
             MasterCheckRow r = new MasterCheckRow();
@@ -222,7 +263,17 @@ namespace UwfTeacher
             r.Category = item.Category;
             r.Icon = icon;
             r.Status = st;
+            r.Fix = fix;
             _mcRows.Add(r);
+        }
+
+        /// <summary>状态 Pill 统一赋值：宽度随文字自适应，颜色全部取自主题色板。</summary>
+        private static void SetCheckPill(Pill p, string text, Color fg, Color bg, Color dot)
+        {
+            int w = TextRenderer.MeasureText(text, Ui.F9B).Width + 36;
+            if (w < 90) w = 90;
+            if (w > 150) w = 150;
+            p.Update(text, fg, bg, dot, w);
         }
 
         private void ResetCheckRows()
@@ -231,8 +282,9 @@ namespace UwfTeacher
             {
                 r.Icon.Text = "…";
                 r.Icon.ForeColor = Ui.MutedLight;
-                r.Status.Text = "检测中…";
-                r.Status.ForeColor = Ui.Muted;
+                Pill p = r.Status as Pill;
+                if (p != null) SetCheckPill(p, "待检测", Ui.Muted, Ui.SoftGray, Ui.MutedLight);
+                r.Fix.Visible = false;
             }
         }
 
@@ -241,26 +293,30 @@ namespace UwfTeacher
             foreach (MasterCheckRow r in _mcRows)
             {
                 if (!string.Equals(r.Name, result.Name, StringComparison.Ordinal)) continue;
+                Pill p = r.Status as Pill;
                 if (result.Ok)
                 {
                     r.Icon.Text = "✓";
                     r.Icon.ForeColor = Ui.Green;
-                    r.Status.Text = result.Required ? "已放行" : "已就绪（建议项）";
-                    r.Status.ForeColor = Ui.Green;
+                    if (p != null)
+                        SetCheckPill(p, result.Required ? "已放行" : "已就绪", Ui.Green, Ui.SoftGreen, Ui.Green);
+                    r.Fix.Visible = false;
                 }
                 else if (result.Required)
                 {
                     r.Icon.Text = "×";
                     r.Icon.ForeColor = Ui.Red;
-                    r.Status.Text = Ui.Short(result.Message, 44);
-                    r.Status.ForeColor = Ui.Red;
+                    if (p != null)
+                        SetCheckPill(p, Ui.Short(result.Message, 16), Ui.Red, Ui.SoftRed, Ui.Red);
+                    r.Fix.Visible = true;
                 }
                 else
                 {
                     r.Icon.Text = "!";
                     r.Icon.ForeColor = Ui.Amber;
-                    r.Status.Text = Ui.Short(result.Message, 44);
-                    r.Status.ForeColor = Ui.Amber;
+                    if (p != null)
+                        SetCheckPill(p, Ui.Short(result.Message, 16), Ui.Amber, Ui.SoftAmber, Ui.Amber);
+                    r.Fix.Visible = true;
                 }
                 if (_mcTip != null) _mcTip.SetToolTip(r.Status, result.Message);
                 return;
@@ -285,7 +341,8 @@ namespace UwfTeacher
         private void RunMasterCheck()
         {
             if (_mcSummary == null || _mcSummary.IsDisposed) return;
-            if (_mcRunning) return;            _mcRunning = true;
+            if (_mcRunning) return;
+            _mcRunning = true;
             int token = ++_mcToken;
 
             ResetCheckRows();
@@ -344,7 +401,7 @@ namespace UwfTeacher
                 ? "本机的共享 / WMI / 防火墙 / 账号权限都已到位，UWF 也已开启保护，可以直接做母盘。"
                 : (v.RemoteReady
                     ? "远程管理已放行；完成「母盘保护」下的项目后，克隆出去的机器才会还原。"
-                    : "先处理红色 × 的项目；修完点「重新检测」，全部通过再对拷。");
+                    : "先处理红色 × 的项目；修完点「一键检测」，全部通过再对拷。");
             _mcDetail.Text = v.Detail;
             _mcDetail.ForeColor = v.RemoteReady && v.MasterReady ? Ui.Muted : Ui.TextColor;
         }
@@ -353,7 +410,7 @@ namespace UwfTeacher
         {
             if (!Uwf.IsAdmin())
             {
-                MessageBox.Show(this, "一键放行需要管理员权限。\r\n请右键本工具 →「以管理员身份运行」，再来点这个按钮。", "放行修复");
+                MessageBox.Show(this, "一键修复需要管理员权限。\r\n请右键本工具 →「以管理员身份运行」，再来点这个按钮。", "放行修复");
                 return;
             }
             if (_mcRunning) return;

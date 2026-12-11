@@ -14,18 +14,17 @@ namespace UwfTeacher
         private UwfState _state = new UwfState();
         private readonly string[] _pageNames =
         {
-            "机房总览", "远程安装", "机器清单", "母盘放行检查", "本机状态", "本机安装", "排除管理", "磁盘与缓存", "操作日志"
+            "机房总览", "机器清单", "母盘放行检查", "本机状态", "本机安装", "排除管理", "磁盘与缓存", "操作日志"
         };
         private readonly string[] _pageHints =
         {
-            "一屏看完所有学生机，批量暂停 / 恢复还原、重启；双击某一行直接打开它的目录",
-            "批量把软件装进学生机，重启后仍然存在",
-            "添加、导入、扫描学生机，设置统一的连接账号",
-            "做母盘前确认 WMI / SMB 已放行，一键检测与修复",
-            "本机（母盘）的 UWF 状态与常用操作",
-            "在本机安装软件 / 修改设置并保留",
-            "本机的文件、目录、注册表排除",
-            "本机受保护卷与缓存设置",
+            "选中机器后直接批量操作：安装 / 卸载软件、暂停 / 恢复还原、重启", 
+            "添加 / 导入 / 扫描学生机，统一连接账号",
+            "做母盘前检测 WMI / SMB 放行",
+            "本机 UWF 状态与常用操作",
+            "本机安装软件并保留",
+            "文件、目录、注册表排除",
+            "受保护卷与缓存设置",
             "操作记录与诊断"
         };
 
@@ -78,6 +77,7 @@ namespace UwfTeacher
             Ui.StyleShell(this);   // CSkin 外壳：圆角窗体 + 窗口阴影 + 标题栏配色
 
             BuildShell();
+            Ui.EnableDoubleBuffer(this);   // 全树双缓冲：防拖动/滚动/换肤后的残影
             LoadFleet();
             SyncLogKeepCombo();   // 日志页在 BuildShell 里先用默认设置构建，这里按真实设置校正
             if (_settings.ThemeDark) Ui.ApplyTheme(this, true);
@@ -134,8 +134,8 @@ namespace UwfTeacher
             {
                 if (e.KeyCode == Keys.F5)
                 {
-                    if (_pages[3] != null && _pages[3].Visible) { RunMasterCheck(); return; }
-                    if (_pages[0].Visible || _pages[1].Visible || _pages[2].Visible) RefreshFleet(false);
+                    if (_pages[2] != null && _pages[2].Visible) { RunMasterCheck(); return; }
+                    if (_pages[0].Visible || _pages[1].Visible) RefreshFleet(false);
                     else ReloadState(true);
                 }
             };
@@ -147,7 +147,7 @@ namespace UwfTeacher
         {
             Panel side = new Panel();
             side.Dock = DockStyle.Left;
-            side.Width = 232;
+            side.Width = 216;
             side.Height = ClientSize.Height;
             side.BackColor = Ui.Sidebar;
             side.Paint += delegate(object s, PaintEventArgs e)
@@ -157,51 +157,38 @@ namespace UwfTeacher
             Controls.Add(side);
 
             LogoView logo = new LogoView();
-            logo.Size = new Size(32, 32);
-            logo.Location = new Point(20, 22);
+            logo.Size = new Size(28, 28);
+            logo.Location = new Point(20, 20);
             side.Controls.Add(logo);
 
-            Label brand = Ui.L("UWFtool", Ui.F14B, Ui.TextColor);
-            brand.Location = new Point(60, 18);
+            Label brand = Ui.L("UWFtool", Ui.F12B, Ui.TextColor);
+            brand.Location = new Point(56, 20);
             side.Controls.Add(brand);
 
             Label brandSub = Ui.L("UWF 教师控制台", Ui.F85, Ui.MutedLight);
-            brandSub.Location = new Point(22, 58);
+            brandSub.Location = new Point(20, 56);
             side.Controls.Add(brandSub);
 
             _nav = new NavButton[_pageNames.Length];
-            int navY = 88;
+            int navY = 86;
             navY = AddNavGroup(side, "机房", navY);
             navY = AddNav(side, 0, navY);
             navY = AddNav(side, 1, navY);
-            navY = AddNav(side, 2, navY);
-            navY += 12;
+            navY += 10;
             navY = AddNavGroup(side, "母盘", navY);
-            navY = AddNav(side, 3, navY);
-            navY += 12;
+            navY = AddNav(side, 2, navY);
+            navY += 10;
             navY = AddNavGroup(side, "本机", navY);
+            navY = AddNav(side, 3, navY);
             navY = AddNav(side, 4, navY);
             navY = AddNav(side, 5, navY);
             navY = AddNav(side, 6, navY);
             navY = AddNav(side, 7, navY);
-            navY += 12;
-            navY = AddNavGroup(side, "其他", navY);
-            navY = AddNav(side, 8, navY);
 
-            GrassStrip grass = new GrassStrip();
-            grass.SetBounds(0, side.Height - 100, 232, 56);
-            grass.Anchor = AnchorStyles.Left | AnchorStyles.Bottom;
-            side.Controls.Add(grass);
-
-            Label footer = Ui.L("v" + ShortVersion + "  ·  F5 刷新", Ui.F85, Ui.MutedLight);
-            footer.Location = new Point(22, side.Height - 62);
+            Label footer = Ui.L("v" + ShortVersion + " · F5 刷新", Ui.F85, Ui.MutedLight);
+            footer.Location = new Point(20, side.Height - 36);
             footer.Anchor = AnchorStyles.Left | AnchorStyles.Bottom;
             side.Controls.Add(footer);
-
-            Label footer2 = Ui.L("开发者 小可 · ikee002.top", Ui.F85, Ui.MutedLight);
-            footer2.Location = new Point(22, side.Height - 38);
-            footer2.Anchor = AnchorStyles.Left | AnchorStyles.Bottom;
-            side.Controls.Add(footer2);
 
             Panel content = new Panel();
             content.Dock = DockStyle.Fill;
@@ -210,7 +197,7 @@ namespace UwfTeacher
 
             _topBar = new Panel();
             _topBar.Dock = DockStyle.Top;
-            _topBar.Height = 76;
+            _topBar.Height = 66;
             _topBar.BackColor = Ui.CardBg;
             _topBar.Paint += delegate(object s, PaintEventArgs e)
             {
@@ -218,22 +205,22 @@ namespace UwfTeacher
             };
             content.Controls.Add(_topBar);
 
-            _pageTitle = Ui.L("机房总览", Ui.F14B, Ui.TextColor);
-            _pageTitle.Location = new Point(28, 14);
+            _pageTitle = Ui.L("机房总览", Ui.F15B, Ui.TextColor);
+            _pageTitle.Location = new Point(24, 10);
             _topBar.Controls.Add(_pageTitle);
 
             _pageSub = Ui.L("", Ui.F85, Ui.Muted);
-            _pageSub.Location = new Point(28, 42);
+            _pageSub.Location = new Point(24, 40);
             _topBar.Controls.Add(_pageSub);
 
-            _btnRefresh = Ui.B("刷新状态  (F5)");
-            _btnRefresh.Width = 124;
-            _btnRefresh.Height = 32;
+            _btnRefresh = Ui.B("刷新  F5");
+            _btnRefresh.Width = 96;
+            _btnRefresh.Height = 34;
             _btnRefresh.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             _btnRefresh.Click += delegate
             {
-                if (_pages != null && _pages[3] != null && _pages[3].Visible) { RunMasterCheck(); return; }
-                if (_pages != null && _pages[0] != null && (_pages[0].Visible || _pages[1].Visible || _pages[2].Visible)) RefreshFleet(false);
+                if (_pages != null && _pages[2] != null && _pages[2].Visible) { RunMasterCheck(); return; }
+                if (_pages != null && _pages[0] != null && (_pages[0].Visible || _pages[1].Visible)) RefreshFleet(false);
                 else ReloadState(true);
             };
             _topBar.Controls.Add(_btnRefresh);
@@ -266,14 +253,13 @@ namespace UwfTeacher
 
             _pages = new Panel[_pageNames.Length];
             _pages[0] = BuildFleetPage();
-            _pages[1] = BuildRemoteInstallPage();
-            _pages[2] = BuildInventoryPage();
-            _pages[3] = BuildMasterCheckPage();
-            _pages[4] = BuildStatusPage();
-            _pages[5] = BuildInstallPage();
-            _pages[6] = BuildExclusionPage();
-            _pages[7] = BuildVolumePage();
-            _pages[8] = BuildLogPage();
+            _pages[1] = BuildInventoryPage();
+            _pages[2] = BuildMasterCheckPage();
+            _pages[3] = BuildStatusPage();
+            _pages[4] = BuildInstallPage();
+            _pages[5] = BuildExclusionPage();
+            _pages[6] = BuildVolumePage();
+            _pages[7] = BuildLogPage();
             for (int i = 0; i < _pages.Length; i++)
             {
                 _pages[i].Visible = i == 0;
@@ -295,21 +281,21 @@ namespace UwfTeacher
         {
             if (_topBar == null) return;
             int right = _topBar.Width - 24;
-            _btnRefresh.Location = new Point(right - _btnRefresh.Width, 20);
-            if (_btnTheme != null) _btnTheme.Location = new Point(_btnRefresh.Left - 44, 19);
+            _btnRefresh.Location = new Point(right - _btnRefresh.Width, 16);
+            if (_btnTheme != null) _btnTheme.Location = new Point(_btnRefresh.Left - 44, 15);
             int x = (_btnTheme != null ? _btnTheme.Left : _btnRefresh.Left) - 18;
             int labelWidth = Math.Min(280, Math.Max(0, x - 360));
             _machineLabel.Visible = labelWidth >= 120;
-            _machineLabel.Location = new Point(Math.Max(300, x - labelWidth), 26);
+            _machineLabel.Location = new Point(Math.Max(300, x - labelWidth), 22);
             _machineLabel.Width = labelWidth;
         }
 
         private int AddNavGroup(Panel side, string text, int y)
         {
             Label g = Ui.L(text, Ui.F85, Ui.MutedLight);
-            g.Location = new Point(22, y);
+            g.Location = new Point(20, y);
             side.Controls.Add(g);
-            return y + 24;
+            return y + 22;
         }
 
         private int AddNav(Panel side, int index, int y)
@@ -322,7 +308,7 @@ namespace UwfTeacher
             b.Click += delegate { SelectPage(i); };
             side.Controls.Add(b);
             _nav[index] = b;
-            return y + 38;
+            return y + 40;
         }
 
         public void SelectPage(int index)
@@ -335,22 +321,23 @@ namespace UwfTeacher
             }
             _pageTitle.Text = _pageNames[index];
             _pageSub.Text = _pageHints[index];
-            bool fleetPage = index == 0 || index == 1 || index == 2;
-            _btnRefresh.Text = fleetPage ? "刷新全部  (F5)" : (index == 3 ? "重新检测  (F5)" : "刷新本机  (F5)");
+            bool fleetPage = index == 0 || index == 1;
+            _btnRefresh.Text = index == 2 ? "重新检测 F5" : (fleetPage ? "刷新全部 F5" : "刷新本机 F5");
+            _btnRefresh.Width = index == 2 ? 116 : 104;
             LayoutTopBar();
 
-            if (index >= 4 && index <= 7 && !_localLoaded && !SuppressStartupRefresh)
+            if (index >= 3 && index <= 6 && !_localLoaded && !SuppressStartupRefresh)
             {
                 _localLoaded = true;
                 ReloadState(false);
             }
-            if (index == 2) RefreshInventory();
-            if (index == 3)
+            if (index == 1) RefreshInventory();
+            if (index == 2)
             {
                 if (MasterAudit.HasFresh) ShowCachedMasterCheck();
                 else RunMasterCheck();
             }
-            if (index == 8 && _logList != null)
+            if (index == 7 && _logList != null)
             {
                 _logList.BeginUpdate();
                 _logList.Items.Clear();
@@ -705,13 +692,13 @@ namespace UwfTeacher
             FlowLayoutPanel stack = Ui.Stack();
             page.Controls.Add(stack);
 
-            _cardMissing = new Card("尚未安装 UWF 组件", 150, Ui.Red);
-            _missingDesc = Ui.Wrap("本机找不到 uwfmgr.exe，也没有 UWF 的 WMI 接口。教育版 / 企业版 / IoT 版才自带该组件，专业版与家庭版没有。", Ui.F9, Ui.TextColor);
+            _cardMissing = new Card("尚未安装 UWF 组件", 132, Ui.Red);
+            _missingDesc = Ui.Wrap("本机找不到 uwfmgr.exe，也没有 UWF 的 WMI 接口（教育版 / 企业版 / IoT 版才自带）。", Ui.F9, Ui.TextColor);
             _missingDesc.Location = new Point(0, 2);
-            _missingDesc.Size = new Size(760, 40);
+            _missingDesc.Size = new Size(760, 20);
             _cardMissing.Body.Controls.Add(_missingDesc);
             Button bEnable = Ui.B("尝试启用组件（DISM）");
-            bEnable.Location = new Point(0, 52);
+            bEnable.Location = new Point(0, 30);
             bEnable.Width = 190;
             bEnable.Click += delegate
             {
@@ -722,30 +709,29 @@ namespace UwfTeacher
             };
             _cardMissing.Body.Controls.Add(bEnable);
             _missingText = Ui.Wrap("", Ui.F85, Ui.Muted);
-            _missingText.Location = new Point(200, 58);
+            _missingText.Location = new Point(200, 32);
             _missingText.Size = new Size(560, 34);
             _cardMissing.Body.Controls.Add(_missingText);
             _cardMissing.Visible = false;
             stack.Controls.Add(_cardMissing);
-            Card noVol = new Card("磁盘没有加入保护列表（改动不会还原）", 150, Ui.Red);
-            Label nvText = Ui.Wrap("UWF 过滤器已开启，但没有任何磁盘在保护列表里。此时所有写入都直接落盘，重启当然不会还原。" +
-                                   "点下面的按钮保护 C 盘，然后重启一次。", Ui.F9, Ui.TextColor);
+            Card noVol = new Card("磁盘未加入保护列表", 132, Ui.Red);
+            Label nvText = Ui.Wrap("过滤器已开启，但没有磁盘在保护列表：改动不会被还原。点下面按钮保护 C 盘并重启一次。", Ui.F9, Ui.TextColor);
             nvText.Location = new Point(0, 2);
-            nvText.Size = new Size(760, 40);
+            nvText.Size = new Size(760, 20);
             noVol.Body.Controls.Add(nvText);
 
             Button fixVol = Ui.B("保护 C 盘（重启后生效）", true);
-            fixVol.Location = new Point(0, 54);
+            fixVol.Location = new Point(0, 30);
             fixVol.Width = 210;
             fixVol.Height = 34;
             fixVol.Click += delegate { ProtectSystemVolume(); };
             noVol.Body.Controls.Add(fixVol);
 
             Button openVol = Ui.B("打开磁盘与缓存");
-            openVol.Location = new Point(222, 54);
+            openVol.Location = new Point(222, 30);
             openVol.Width = 150;
             openVol.Height = 34;
-            openVol.Click += delegate { SelectPage(7); };
+            openVol.Click += delegate { SelectPage(6); };
             noVol.Body.Controls.Add(openVol);
 
             noVol.Visible = false;
@@ -792,7 +778,7 @@ namespace UwfTeacher
             statRow.Controls.Add(_scOverlay, 3, 0);
             stack.Controls.Add(statRow);
 
-            Card actions = new Card("常用操作", 214);
+            Card actions = new Card("常用操作", 192);
             TableLayoutPanel tiles = new TableLayoutPanel();
             tiles.Dock = DockStyle.Fill;
             tiles.ColumnCount = 3;
@@ -800,39 +786,39 @@ namespace UwfTeacher
             tiles.BackColor = Ui.CardBg;
             tiles.Margin = new Padding(0);
             for (int i = 0; i < 3; i++) tiles.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.333f));
-            for (int i = 0; i < 2; i++) tiles.RowStyles.Add(new RowStyle(SizeType.Absolute, 74));
+            for (int i = 0; i < 2; i++) tiles.RowStyles.Add(new RowStyle(SizeType.Absolute, 68));
             actions.Body.Controls.Add(tiles);
 
             Panel[] tiles6 = new Panel[6];
-            tiles6[0] = ActionTile("启用保护", "启用还原，同时设置保护层（缓存）大小。", delegate { DoEnableProtection(); });
-            tiles6[1] = ActionTile("关闭保护", "装软件 / 改设置时用（暂停还原），重启后生效。", delegate
+            tiles6[0] = ActionTile("启用保护", "还原开启，同时设置缓存大小", delegate { DoEnableProtection(); }, false);
+            tiles6[1] = ActionTile("关闭保护", "装软件 / 改设置时用，重启生效", delegate
             {
                 if (!Confirm("关闭保护（暂停还原）", "关闭后重启，系统暂时不再还原，改动会直接写入硬盘——装软件、改设置就用这个。\r\n\r\n" +
                                           "装完请立刻点「启用保护」并重启，否则这台机器会一直不还原。\r\n\r\n确定继续？")) return;
                 RunAction(delegate { return Uwf.DisableProtection(); }, "关闭保护已排队，重启后生效。");
-            });
-            tiles6[2] = ActionTile("进入维修模式", "仅 Windows 更新用，一般不要使用。", delegate { DoEnterServicingMode(); });
-            tiles6[3] = ActionTile("退出维修模式", "先确认更新全部装完，再退出。", delegate { DoLeaveServicingMode(); });
-            tiles6[4] = ActionTile("立即重启", "立即重启计算机，使配置生效。", delegate
+            }, true);
+            tiles6[2] = ActionTile("进入维修模式", "仅 Windows 更新用，一般不要用", delegate { DoEnterServicingMode(); }, true);
+            tiles6[3] = ActionTile("退出维修模式", "先确认更新全部装完再退出", delegate { DoLeaveServicingMode(); }, false);
+            tiles6[4] = ActionTile("立即重启", "使配置生效", delegate
             {
                 if (!ConfirmDanger("立即重启", "计算机将立即重启，请先保存正在编辑的文件。")) return;
                 RunAction(delegate { return Uwf.RestartNow(); }, "已发送重启命令。");
-            });
-            tiles6[5] = ActionTile("立即关机", "立即关闭计算机。", delegate
+            }, true);
+            tiles6[5] = ActionTile("立即关机", "关闭这台机器", delegate
             {
                 if (!ConfirmDanger("立即关机", "计算机将立即关机，请先保存正在编辑的文件。")) return;
                 RunAction(delegate { return Uwf.ShutdownNow(); }, "已发送关机命令。");
-            });
+            }, true);
             for (int i = 0; i < 6; i++)
             {
                 Panel tile = tiles6[i];
                 tile.Dock = DockStyle.Fill;
-                tile.Margin = new Padding(0, 0, 12, 8);
+                tile.Margin = new Padding(0, 0, 12, 10);
                 tiles.Controls.Add(tile, i % 3, i / 3);
             }
             stack.Controls.Add(actions);
 
-            Card rawCard = new Card("配置详情（uwfmgr 原始输出）", 272);
+            Card rawCard = new Card("配置详情", 272);
             TableLayoutPanel rawLayout = new TableLayoutPanel();
             rawLayout.Dock = DockStyle.Fill;
             rawLayout.Margin = new Padding(0);
@@ -893,27 +879,42 @@ namespace UwfTeacher
             return page;
         }
 
-        private Panel ActionTile(string title, string desc, EventHandler onClick)
+        /// <summary>动作磁贴：整块可点，悬停高亮；danger=true 时标题用警示色。</summary>
+        private Panel ActionTile(string title, string desc, EventHandler onClick, bool danger)
         {
             Panel tile = new Panel();
-            tile.Width = 300;
-            tile.Height = 84;
-            tile.Margin = new Padding(0, 0, 12, 8);
+            tile.Height = 62;
             tile.BackColor = Ui.CardBg;
+            tile.Cursor = Cursors.Hand;
+            tile.Tag = false;   // 悬停状态
 
-            Button b = Ui.B(title);
-            b.Width = 178;
-            b.Height = 32;
-            b.Location = new Point(0, 0);
-            b.Click += onClick;
-            tile.Controls.Add(b);
+            tile.Paint += delegate(object s, PaintEventArgs e)
+            {
+                Graphics g = e.Graphics;
+                bool hover = (bool)tile.Tag;
+                Color edge = hover ? (danger ? Ui.Red : Ui.Accent) : Ui.Border;
+                using (Pen p = new Pen(edge)) g.DrawRectangle(p, 0, 0, tile.Width - 1, tile.Height - 1);
+                if (hover) using (SolidBrush b = new SolidBrush(danger ? Ui.Red : Ui.Accent)) g.FillRectangle(b, 0, 0, 3, tile.Height);
+            };
+            tile.MouseEnter += delegate { tile.Tag = true; tile.Invalidate(); };
+            tile.MouseLeave += delegate { tile.Tag = false; tile.Invalidate(); };
+            tile.Click += onClick;
 
-            Label d = Ui.Wrap(desc, Ui.F85, Ui.Muted);
-            d.Location = new Point(1, 40);
-            d.Size = new Size(270, 40);
-            d.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            Label t = Ui.L(title, Ui.F9B, danger ? Ui.Red : Ui.TextColor);
+            t.BackColor = Color.Transparent;
+            t.Location = new Point(14, 9);
+            t.Click += onClick;
+            tile.Controls.Add(t);
+
+            Label d = Ui.L(desc, Ui.F85, Ui.Muted);
+            d.BackColor = Color.Transparent;
+            d.AutoSize = false;
+            d.AutoEllipsis = true;
+            d.Location = new Point(14, 33);
+            d.Size = new Size(240, 18);
+            d.Click += onClick;
             tile.Controls.Add(d);
-            tile.Resize += delegate { d.Width = Math.Max(120, tile.Width - 14); };
+            tile.Resize += delegate { d.Width = Math.Max(60, tile.Width - 28); };
             return tile;
         }
 
@@ -1121,7 +1122,7 @@ namespace UwfTeacher
 
             stack.Controls.Add(card);
 
-            Card logCfg = new Card("日志文件", 142);
+            Card logCfg = new Card("日志文件", 146);
             Label pathLabel = new Label();
             pathLabel.Text = "目录：" + Log.Dir + (Log.IsPortable ? "（程序目录）" : "（ProgramData）");
             pathLabel.Font = Ui.F85;
@@ -1180,7 +1181,7 @@ namespace UwfTeacher
             };
             logCfg.Body.Controls.Add(cleanNow);
 
-            Label allLogs = Ui.Wrap("每次启动、每次读取状态、每次操作都会记到 uwf-日期.log，保留天数到期后自动删除。", Ui.F85, Ui.Muted);
+            Label allLogs = Ui.Wrap("所有启动、读取与操作都记入 uwf-日期.log，到期自动删除。", Ui.F85, Ui.Muted);
             allLogs.Location = new Point(0, 62);
             allLogs.Size = new Size(760, 22);
             logCfg.Body.Controls.Add(allLogs);
@@ -1218,7 +1219,7 @@ namespace UwfTeacher
             };
             about.Body.Controls.Add(site);
 
-            Label ad = Ui.Wrap("只调用 Windows 自带的 UWF 接口（uwfmgr.exe 与 WMI），不收集、不上传任何数据。", Ui.F85, Ui.MutedLight);
+            Label ad = Ui.Wrap("只调用 Windows 自带的 UWF 接口，不收集、不上传任何数据。", Ui.F85, Ui.MutedLight);
             ad.Location = new Point(0, 70);
             ad.Size = new Size(700, 20);
             about.Body.Controls.Add(ad);

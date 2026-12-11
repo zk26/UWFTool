@@ -21,6 +21,9 @@ namespace UwfTeacher
         private NumericUpDown _ovlDiskCrit;
         private Label _ovlUsage;
         private Label _volHint;
+        private Label _exSummary;
+        private Pill _volPill;
+        private FlowLayoutPanel _volRows;
 
         // ------------------------------------------------------------------ page 3
 
@@ -33,126 +36,143 @@ namespace UwfTeacher
             FlowLayoutPanel stack = Ui.Stack();
             page.Controls.Add(stack);
 
-            Card fileCard = new Card("文件 / 文件夹排除（加入后重启一次生效）", 330);
-            TableLayoutPanel fl = new TableLayoutPanel();
-            fl.Dock = DockStyle.Fill;
-            fl.Margin = new Padding(0);
-            fl.ColumnCount = 1;
-            fl.RowCount = 2;
-            fl.BackColor = Ui.CardBg;
-            fl.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
-            fl.RowStyles.Add(new RowStyle(SizeType.Absolute, 92));
-            fileCard.Body.Controls.Add(fl);
+            // ---------------- 动作栏 ----------------
+            Card bar = new Card("", 76, Ui.Accent);
+            _exSummary = Ui.L("", Ui.F12B, Ui.TextColor);
+            _exSummary.Location = new Point(0, 0);
+            bar.Body.Controls.Add(_exSummary);
+            Label barHint = Ui.Wrap("排除项的添加 / 移除都要重启一次才生效。", Ui.F85, Ui.Muted);
+            barHint.Location = new Point(0, 26);
+            barHint.Size = new Size(700, 16);
+            bar.Body.Controls.Add(barHint);
 
-            _fileList = new ListBox();
-            _fileList.Dock = DockStyle.Fill;
-            _fileList.Margin = new Padding(0);
-            _fileList.Font = Ui.F9;
-            _fileList.IntegralHeight = false;
-            _fileList.HorizontalScrollbar = true;
-            _fileList.BorderStyle = BorderStyle.FixedSingle;
-            fl.Controls.Add(_fileList, 0, 0);
-
-            FlowLayoutPanel fb = new FlowLayoutPanel();
-            fb.Dock = DockStyle.Fill;
-            fb.FlowDirection = FlowDirection.LeftToRight;
-            fb.WrapContents = true;
-            fb.Margin = new Padding(0, 8, 0, 0);
-            fb.BackColor = Ui.CardBg;
-
-            Button addDir = Ui.B("添加文件夹…", true);
-            addDir.Width = 118;
-            addDir.Click += delegate
+            Button addFolder = Ui.B("添加文件夹…", true);
+            addFolder.Width = 140;
+            addFolder.Height = 36;
+            addFolder.Location = new Point(bar.Body.ClientSize.Width - 144, 3);
+            addFolder.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            addFolder.Click += delegate
             {
                 FolderBrowserDialog dlg = new FolderBrowserDialog();
                 dlg.Description = "选择要永久保存的文件夹";
                 if (dlg.ShowDialog(this) == DialogResult.OK) AddFileExclusionInteractive(dlg.SelectedPath);
             };
-            Button addFile = Ui.B("添加文件…");
-            addFile.Width = 100;
-            addFile.Click += delegate
-            {
-                OpenFileDialog dlg = new OpenFileDialog();
-                dlg.Title = "选择要永久保存的文件";
-                if (dlg.ShowDialog(this) == DialogResult.OK) AddFileExclusionInteractive(dlg.FileName);
-            };
-            Button manual = Ui.B("手动输入");
-            manual.Width = 96;
-            manual.Click += delegate
-            {
-                string s = Ui.Prompt("添加文件排除", "完整路径（可以用通配符 * ，例如 C:\\AA\\*.DAT）：", "C:\\");
-                if (!string.IsNullOrEmpty(s)) AddFileExclusionInteractive(s);
-            };
-            Button remove = Ui.Danger("删除所选文件");
-            remove.Width = 112;
-            remove.Click += delegate
+            bar.Body.Controls.Add(addFolder);
+
+            Button refreshEx = Ui.B("刷新");
+            refreshEx.Width = 84;
+            refreshEx.Height = 32;
+            refreshEx.Location = new Point(bar.Body.ClientSize.Width - 144 - 8 - 84, 5);
+            refreshEx.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            refreshEx.Click += delegate { ReloadState(true); };
+            bar.Body.Controls.Add(refreshEx);
+            stack.Controls.Add(bar);
+
+            // ---------------- 文件 / 文件夹排除 ----------------
+            Card fileCard = new Card("文件 / 文件夹排除", 372);
+            int bw = fileCard.Body.ClientSize.Width;
+
+            Button fileDel = Ui.Danger("删除所选");
+            fileDel.Width = 96;
+            fileDel.Height = 30;
+            fileDel.Location = new Point(bw - 96, 0);
+            fileDel.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            fileDel.Click += delegate
             {
                 if (_fileList.SelectedItem == null) return;
                 string path = Convert.ToString(_fileList.SelectedItem);
                 if (!Confirm("删除排除", "从排除列表移除：\r\n" + path + "\r\n\r\n移除后该位置会重新受还原保护（重启后生效）。")) return;
                 RunAction(delegate { return Uwf.RemoveFileExclusion(path); }, "已移除，重启后生效。");
             };
-            Button refreshEx = Ui.B("刷新");
-            refreshEx.Width = 76;
-            refreshEx.Click += delegate { ReloadState(true); };
+            fileCard.Body.Controls.Add(fileDel);
 
-            fb.Controls.Add(addDir);
-            fb.Controls.Add(addFile);
-            fb.Controls.Add(manual);
-            fb.Controls.Add(remove);
-            fb.Controls.Add(refreshEx);
-            fl.Controls.Add(fb, 0, 1);
+            Button fileClear = Ui.Danger("清空");
+            fileClear.Width = 76;
+            fileClear.Height = 30;
+            fileClear.Location = new Point(bw - 96 - 8 - 76, 0);
+            fileClear.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            fileClear.Click += delegate { ClearFileExclusions(); };
+            fileCard.Body.Controls.Add(fileClear);
+
+            Label fileHint = Ui.Wrap("支持通配符 *，例如 C:\\AA\\*.DAT；不要排除 Windows、Program Files 整个目录。", Ui.F85, Ui.Muted);
+            fileHint.Location = new Point(0, 8);
+            fileHint.Size = new Size(bw - 190, 16);
+            fileCard.Body.Controls.Add(fileHint);
+
+            _fileList = new ListBox();
+            _fileList.Location = new Point(0, 36);
+            _fileList.Size = new Size(bw, 230);
+            _fileList.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+            _fileList.Font = Ui.F9;
+            _fileList.IntegralHeight = false;
+            _fileList.HorizontalScrollbar = true;
+            _fileList.BorderStyle = BorderStyle.FixedSingle;
+            _fileList.DrawMode = DrawMode.OwnerDrawFixed;
+            _fileList.ItemHeight = 30;
+            _fileList.DrawItem += delegate(object s, DrawItemEventArgs e)
+            {
+                if (e.Index < 0 || e.Index >= _fileList.Items.Count) return;
+                Graphics g = e.Graphics;
+                bool sel = (e.State & DrawItemState.Selected) == DrawItemState.Selected;
+                using (SolidBrush b = new SolidBrush(sel ? Ui.GridSel : Ui.CardBg)) g.FillRectangle(b, e.Bounds);
+                string text = Convert.ToString(_fileList.Items[e.Index]);
+                TextRenderer.DrawText(g, text, Ui.F9,
+                    new Rectangle(e.Bounds.X + 10, e.Bounds.Y, e.Bounds.Width - 20, e.Bounds.Height),
+                    Ui.TextColor, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+            };
+            fileCard.Body.Controls.Add(_fileList);
+
+            TextBox fileInput = new TextBox();
+            Ui.StyleInput(fileInput);
+            fileInput.Location = new Point(0, 272);
+            fileInput.Width = bw - 118 - 8 - 96 - 8;
+            fileInput.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            fileInput.KeyDown += delegate(object s, KeyEventArgs ev)
+            {
+                if (ev.KeyCode == Keys.Enter)
+                {
+                    ev.SuppressKeyPress = true;
+                    AddFileExclusionInteractive(fileInput.Text);
+                }
+            };
+            fileCard.Body.Controls.Add(fileInput);
+
+            Button addDir = Ui.B("浏览文件夹…");
+            addDir.Width = 118;
+            addDir.Height = 32;
+            addDir.Location = new Point(fileInput.Width + 8, 271);
+            addDir.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            addDir.Click += delegate
+            {
+                FolderBrowserDialog dlg = new FolderBrowserDialog();
+                dlg.Description = "选择要永久保存的文件夹";
+                if (dlg.ShowDialog(this) == DialogResult.OK) AddFileExclusionInteractive(dlg.SelectedPath);
+            };
+            fileCard.Body.Controls.Add(addDir);
+
+            Button addFile = Ui.B("浏览文件…");
+            addFile.Width = 96;
+            addFile.Height = 32;
+            addFile.Location = new Point(bw - 96, 271);
+            addFile.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            addFile.Click += delegate
+            {
+                OpenFileDialog dlg = new OpenFileDialog();
+                dlg.Title = "选择要永久保存的文件";
+                if (dlg.ShowDialog(this) == DialogResult.OK) AddFileExclusionInteractive(dlg.FileName);
+            };
+            fileCard.Body.Controls.Add(addFile);
             stack.Controls.Add(fileCard);
 
-            Card regCard = new Card("注册表排除（加入后重启一次生效）", 250);
-            TableLayoutPanel rl = new TableLayoutPanel();
-            rl.Dock = DockStyle.Fill;
-            rl.Margin = new Padding(0);
-            rl.ColumnCount = 1;
-            rl.RowCount = 3;
-            rl.BackColor = Ui.CardBg;
-            rl.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
-            rl.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));
-            rl.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
-            regCard.Body.Controls.Add(rl);
+            // ---------------- 注册表排除 ----------------
+            Card regCard = new Card("注册表排除", 322);
+            int rw = regCard.Body.ClientSize.Width;
 
-            _regList = new ListBox();
-            _regList.Dock = DockStyle.Fill;
-            _regList.Margin = new Padding(0);
-            _regList.Font = Ui.F9;
-            _regList.IntegralHeight = false;
-            _regList.HorizontalScrollbar = true;
-            _regList.BorderStyle = BorderStyle.FixedSingle;
-            rl.Controls.Add(_regList, 0, 0);
-
-            _regInput = new TextBox();
-            Ui.StyleInput(_regInput);
-            _regInput.Text = @"HKLM\SOFTWARE\";
-            _regInput.Dock = DockStyle.Fill;
-            _regInput.Margin = new Padding(0, 8, 0, 0);
-            rl.Controls.Add(_regInput, 0, 1);
-
-            FlowLayoutPanel rb = new FlowLayoutPanel();
-            rb.Dock = DockStyle.Fill;
-            rb.FlowDirection = FlowDirection.LeftToRight;
-            rb.Margin = new Padding(0, 4, 0, 0);
-            rb.BackColor = Ui.CardBg;
-
-            Button regAdd = Ui.B("添加注册表排除", true);
-            regAdd.Width = 140;
-            regAdd.Click += delegate
-            {
-                string key = (_regInput.Text ?? "").Trim();
-                if (!key.StartsWith("HKLM\\") && !key.StartsWith("HKCU\\"))
-                {
-                    MessageBox.Show(this, "注册表路径请以 HKLM\\ 或 HKCU\\ 开头，例如 HKLM\\SOFTWARE\\MyApp");
-                    return;
-                }
-                if (!Confirm("添加注册表排除", "键：" + key + "\r\n\r\n该键下的写入将不再被还原（重启后生效）。")) return;
-                RunAction(delegate { return Uwf.AddRegExclusion(key); }, "已添加，重启后生效。");
-            };
-            Button regDel = Ui.Danger("删除所选表项");
-            regDel.Width = 112;
+            Button regDel = Ui.Danger("删除所选");
+            regDel.Width = 96;
+            regDel.Height = 30;
+            regDel.Location = new Point(rw - 96, 0);
+            regDel.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             regDel.Click += delegate
             {
                 if (_regList.SelectedItem == null) return;
@@ -160,31 +180,145 @@ namespace UwfTeacher
                 if (!Confirm("删除注册表排除", "移除：" + key)) return;
                 RunAction(delegate { return Uwf.RemoveRegExclusion(key); }, "已移除，重启后生效。");
             };
-            rb.Controls.Add(regAdd);
-            rb.Controls.Add(regDel);
-            rl.Controls.Add(rb, 0, 2);
-            stack.Controls.Add(regCard);
+            regCard.Body.Controls.Add(regDel);
 
-            Card advice = new Card("该排除什么、不该排除什么", 172);
-            Label ad = Ui.Wrap(
-                "√ 适合排除：学生作业目录、教学资源目录、绿色软件目录、题库 / 词库 / 缓存目录、需要长期保存的配置文件。\r\n" +
-                "× 不要排除：C:\\Windows、C:\\Program Files 的整个目录、用户整个配置文件目录——这等于给小部分恶意软件留了永久落脚点。\r\n" +
-                "• 想保护作业又不希望被还原，最干净的做法是给数据单独分一个区（如 D 盘），把 D 盘排除在保护之外。\r\n" +
-                "• 排除项只是『不还原』，不做访问控制，学生仍然可以删改其中内容。", Ui.F9, Ui.TextColor);
-            ad.Location = new Point(0, 0);
-            ad.Size = new Size(1000, 112);
-            advice.Body.Controls.Add(ad);
-            stack.Controls.Add(advice);
+            Button regClear = Ui.Danger("清空");
+            regClear.Width = 76;
+            regClear.Height = 30;
+            regClear.Location = new Point(rw - 96 - 8 - 76, 0);
+            regClear.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            regClear.Click += delegate { ClearRegExclusions(); };
+            regCard.Body.Controls.Add(regClear);
+
+            Label regHint = Ui.Wrap("键名以 HKLM\\ 或 HKCU\\ 开头，例如 HKLM\\SOFTWARE\\MyApp。", Ui.F85, Ui.Muted);
+            regHint.Location = new Point(0, 8);
+            regHint.Size = new Size(rw - 190, 16);
+            regCard.Body.Controls.Add(regHint);
+
+            _regList = new ListBox();
+            _regList.Location = new Point(0, 36);
+            _regList.Size = new Size(rw, 180);
+            _regList.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+            _regList.Font = Ui.F9;
+            _regList.IntegralHeight = false;
+            _regList.HorizontalScrollbar = true;
+            _regList.BorderStyle = BorderStyle.FixedSingle;
+            _regList.DrawMode = DrawMode.OwnerDrawFixed;
+            _regList.ItemHeight = 30;
+            _regList.DrawItem += delegate(object s, DrawItemEventArgs e)
+            {
+                if (e.Index < 0 || e.Index >= _regList.Items.Count) return;
+                Graphics g = e.Graphics;
+                bool sel = (e.State & DrawItemState.Selected) == DrawItemState.Selected;
+                using (SolidBrush b = new SolidBrush(sel ? Ui.GridSel : Ui.CardBg)) g.FillRectangle(b, e.Bounds);
+                string text = Convert.ToString(_regList.Items[e.Index]);
+                TextRenderer.DrawText(g, text, Ui.F9,
+                    new Rectangle(e.Bounds.X + 10, e.Bounds.Y, e.Bounds.Width - 20, e.Bounds.Height),
+                    Ui.TextColor, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+            };
+            regCard.Body.Controls.Add(_regList);
+
+            _regInput = new TextBox();
+            Ui.StyleInput(_regInput);
+            _regInput.Text = @"HKLM\SOFTWARE\";
+            _regInput.Location = new Point(0, 222);
+            _regInput.Width = rw - 96 - 8;
+            _regInput.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            _regInput.KeyDown += delegate(object s, KeyEventArgs ev)
+            {
+                if (ev.KeyCode == Keys.Enter)
+                {
+                    ev.SuppressKeyPress = true;
+                    AddRegExclusionInteractive(_regInput.Text);
+                }
+            };
+            regCard.Body.Controls.Add(_regInput);
+
+            Button regAdd = Ui.B("添加", true);
+            regAdd.Width = 96;
+            regAdd.Height = 32;
+            regAdd.Location = new Point(rw - 96, 221);
+            regAdd.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            regAdd.Click += delegate { AddRegExclusionInteractive(_regInput.Text); };
+            regCard.Body.Controls.Add(regAdd);
+            stack.Controls.Add(regCard);
 
             return page;
         }
 
+        /// <summary>添加文件 / 文件夹排除的统一入口：确认后提交（保留原有确认文案）。</summary>
         private void AddFileExclusionInteractive(string path)
         {
             if (string.IsNullOrEmpty(path)) return;
             if (!Confirm("添加文件排除",
                 "路径：" + path + "\r\n\r\n加入后需要重启一次生效。该位置内的写入会永久保留。")) return;
             RunAction(delegate { return Uwf.AddFileExclusion(path); }, "已添加，请重启一次生效。");
+        }
+
+        /// <summary>添加注册表排除的统一入口：校验前缀 → 确认 → 提交（回车和「添加」共用）。</summary>
+        private void AddRegExclusionInteractive(string key)
+        {
+            key = (key ?? "").Trim();
+            if (key.Length == 0) return;
+            if (!key.StartsWith("HKLM\\") && !key.StartsWith("HKCU\\"))
+            {
+                MessageBox.Show(this, "注册表路径请以 HKLM\\ 或 HKCU\\ 开头，例如 HKLM\\SOFTWARE\\MyApp");
+                return;
+            }
+            if (!Confirm("添加注册表排除", "键：" + key + "\r\n\r\n该键下的写入将不再被还原（重启后生效）。")) return;
+            RunAction(delegate { return Uwf.AddRegExclusion(key); }, "已添加，重启后生效。");
+        }
+
+        /// <summary>一键移除全部文件排除：每条单独执行，失败的逐条记录。</summary>
+        private void ClearFileExclusions()
+        {
+            if (_fileList.Items.Count == 0) { MessageBox.Show(this, "文件排除列表已经是空的。"); return; }
+            if (!Confirm("清空文件排除",
+                "将移除全部 " + _fileList.Items.Count + " 条文件排除，这些位置会重新受还原保护（重启后生效）。\r\n\r\n确定继续？")) return;
+            List<string> items = new List<string>();
+            foreach (object it in _fileList.Items) items.Add(Convert.ToString(it));
+            StringBuilder fails = new StringBuilder();
+            RunMasked(delegate
+            {
+                foreach (string s in items)
+                {
+                    UwfResult r = Uwf.RemoveFileExclusion(s);
+                    if (!r.Ok) fails.AppendLine("• " + s + " → " + Ui.Short(r.All, 160));
+                }
+            });
+            Log.Info("已清空文件排除列表（" + items.Count + " 条）。");
+            ReloadState(false);
+            if (fails.Length > 0)
+            {
+                Log.Error("清空文件排除部分失败：" + fails);
+                MessageBox.Show(this, "部分排除项没有移除成功：\r\n\r\n" + fails, "部分失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        }
+
+        /// <summary>一键移除全部注册表排除：每条单独执行，失败的逐条记录。</summary>
+        private void ClearRegExclusions()
+        {
+            if (_regList.Items.Count == 0) { MessageBox.Show(this, "注册表排除列表已经是空的。"); return; }
+            if (!Confirm("清空注册表排除",
+                "将移除全部 " + _regList.Items.Count + " 条注册表排除，这些键会重新受还原保护（重启后生效）。\r\n\r\n确定继续？")) return;
+            List<string> items = new List<string>();
+            foreach (object it in _regList.Items) items.Add(Convert.ToString(it));
+            StringBuilder fails = new StringBuilder();
+            RunMasked(delegate
+            {
+                foreach (string s in items)
+                {
+                    UwfResult r = Uwf.RemoveRegExclusion(s);
+                    if (!r.Ok) fails.AppendLine("• " + s + " → " + Ui.Short(r.All, 160));
+                }
+            });
+            Log.Info("已清空注册表排除列表（" + items.Count + " 条）。");
+            ReloadState(false);
+            if (fails.Length > 0)
+            {
+                Log.Error("清空注册表排除部分失败：" + fails);
+                MessageBox.Show(this, "部分排除项没有移除成功：\r\n\r\n" + fails, "部分失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
         }
 
         private void UpdateExclusionPage()
@@ -199,6 +333,9 @@ namespace UwfTeacher
             _regList.Items.Clear();
             foreach (string s in _state.RegExclusions) _regList.Items.Add(s);
             _regList.EndUpdate();
+
+            if (_exSummary != null)
+                _exSummary.Text = "文件排除 " + _state.FileExclusions.Count + " 项 · 注册表排除 " + _state.RegExclusions.Count + " 项";
         }
 
         // ------------------------------------------------------------------ page 4
@@ -212,21 +349,55 @@ namespace UwfTeacher
             FlowLayoutPanel stack = Ui.Stack();
             page.Controls.Add(stack);
 
-            Card volCard = new Card("受保护的磁盘卷", 248);
-            TableLayoutPanel vl = new TableLayoutPanel();
-            vl.Dock = DockStyle.Fill;
-            vl.Margin = new Padding(0);
-            vl.ColumnCount = 1;
-            vl.RowCount = 3;
-            vl.BackColor = Ui.CardBg;
-            vl.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
-            vl.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));
-            vl.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));
-            volCard.Body.Controls.Add(vl);
+            // ---------------- 动作栏：左 = 卷数量 + 缓存占用摘要，右 = 主操作 ----------------
+            Card bar = new Card("", 76, Ui.Accent);
+            _ovlUsage = Ui.L("", Ui.F9, Ui.Muted);
+            _ovlUsage.Location = new Point(0, 12);
+            bar.Body.Controls.Add(_ovlUsage);
 
+            Button apply = Ui.B("应用磁盘保护设置", true);
+            apply.Width = 170;
+            apply.Height = 36;
+            apply.Location = new Point(bar.Body.ClientSize.Width - 174, 3);
+            apply.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            apply.Click += delegate { ApplyVolumeChanges(); };
+            bar.Body.Controls.Add(apply);
+
+            Button rescan = Ui.B("重新扫描");
+            rescan.Width = 96;
+            rescan.Height = 32;
+            rescan.Location = new Point(bar.Body.ClientSize.Width - 174 - 8 - 96, 5);
+            rescan.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            rescan.Click += delegate { ReloadState(true); };
+            bar.Body.Controls.Add(rescan);
+            stack.Controls.Add(bar);
+
+            // ---------------- 磁盘卷：每行 = 盘符 + 保护状态 Pill + 操作按钮 ----------------
+            Card volCard = new Card("磁盘卷保护", 322);
+            _volPill = new Pill("");
+            _volPill.Location = new Point(0, 2);
+            volCard.Body.Controls.Add(_volPill);
+
+            _volRows = new FlowLayoutPanel();
+            _volRows.FlowDirection = FlowDirection.TopDown;
+            _volRows.WrapContents = false;
+            _volRows.Location = new Point(0, 34);
+            _volRows.Size = new Size(volCard.Body.ClientSize.Width, 196);
+            _volRows.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+            _volRows.AutoScroll = true;
+            _volRows.BackColor = Ui.CardBg;
+            _volRows.Resize += delegate { SyncVolumeRowWidths(); };
+            volCard.Body.Controls.Add(_volRows);
+
+            _volHint = Ui.Wrap("", Ui.F85, Ui.Muted);
+            _volHint.Location = new Point(0, volCard.Body.ClientSize.Height - 22);
+            _volHint.Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+            volCard.Body.Controls.Add(_volHint);
+
+            // _volList 仍是唯一数据源（保护勾选状态），保持原有读写逻辑不变；界面改用自绘行展示
             _volList = new CheckedListBox();
-            _volList.Dock = DockStyle.Fill;
-            _volList.Margin = new Padding(0);
+            _volList.Visible = false;
+            _volList.Size = new Size(10, 10);
             _volList.Font = Ui.F9;
             _volList.CheckOnClick = true;
             _volList.ItemCheck += delegate
@@ -236,136 +407,116 @@ namespace UwfTeacher
                 catch (InvalidOperationException) { }
             };
             _volList.IntegralHeight = false;
-            _volList.BorderStyle = BorderStyle.FixedSingle;
-            vl.Controls.Add(_volList, 0, 0);
-
-            FlowLayoutPanel vb = new FlowLayoutPanel();
-            vb.Dock = DockStyle.Fill;
-            vb.FlowDirection = FlowDirection.LeftToRight;
-            vb.Margin = new Padding(0, 6, 0, 0);
-            vb.BackColor = Ui.CardBg;
-
-            Button apply = Ui.B("应用磁盘保护设置", true);
-            apply.Width = 150;
-            apply.Click += delegate { ApplyVolumeChanges(); };
-            Button rescan = Ui.B("重新扫描");
-            rescan.Width = 96;
-            rescan.Click += delegate { ReloadState(true); };
-            vb.Controls.Add(apply);
-            vb.Controls.Add(rescan);
-            vl.Controls.Add(vb, 0, 1);
-
-            _volHint = Ui.Wrap("勾选 = 重启后受保护。系统盘（C:）通常必须保护；数据盘可以不保护，用来保存学生作业。", Ui.F85, Ui.Muted);
-            _volHint.Dock = DockStyle.Fill;
-            vl.Controls.Add(_volHint, 0, 2);
+            volCard.Body.Controls.Add(_volList);
             stack.Controls.Add(volCard);
 
-            Card ovlCard = new Card("缓存（Overlay）设置", 328);
-            _ovlUsage = Ui.L("", Ui.F9, Ui.Muted);
-            _ovlUsage.Location = new Point(0, 0);
-            _ovlUsage.Size = new Size(900, 18);
-            ovlCard.Body.Controls.Add(_ovlUsage);
+            // ---------------- 缓存设置：每种类型三项一行，一个主按钮提交 ----------------
+            Card ovlCard = new Card("缓存设置", 196);
 
-            TableLayoutPanel og = new TableLayoutPanel();
-            og.Location = new Point(0, 28);
-            og.Size = new Size(940, 170);
-            og.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-            og.ColumnCount = 4;
-            og.RowCount = 4;
-            og.BackColor = Ui.CardBg;
-            og.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 130));
-            og.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 270));
-            og.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 270));
-            og.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 270));
-            for (int i = 0; i < 4; i++) og.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));
-
-            // 表头：两种类型共用一套列名，各自一整行，谁都不用下拉选择
-            og.Controls.Add(Ui.L("", Ui.F9, Ui.TextColor), 0, 0);
-            og.Controls.Add(Ui.L("上限（MB）", Ui.F9B, Ui.Muted), 1, 0);
-            og.Controls.Add(Ui.L("警告阈值（MB）", Ui.F9B, Ui.Muted), 2, 0);
-            og.Controls.Add(Ui.L("严重阈值（MB）", Ui.F9B, Ui.Muted), 3, 0);
-
-            og.Controls.Add(Ui.L("内存（RAM）", Ui.F9, Ui.TextColor), 0, 1);
+            Label ramName = Ui.L("内存（RAM）", Ui.F9B, Ui.TextColor);
+            ramName.Location = new Point(0, 10);
+            ovlCard.Body.Controls.Add(ramName);
+            Label ramCap = Ui.L("上限", Ui.F85, Ui.Muted);
+            ramCap.Location = new Point(100, 12);
+            ovlCard.Body.Controls.Add(ramCap);
             _ovlRamSize = MakeNum(256, 65536, 512);
             _ovlRamSize.Value = 4096;
-            og.Controls.Add(_ovlRamSize, 1, 1);
+            _ovlRamSize.Width = 130;
+            _ovlRamSize.Location = new Point(138, 6);
+            ovlCard.Body.Controls.Add(_ovlRamSize);
+            Label ramWarn = Ui.L("警告", Ui.F85, Ui.Muted);
+            ramWarn.Location = new Point(276, 12);
+            ovlCard.Body.Controls.Add(ramWarn);
             _ovlRamWarn = MakeNum(0, 65536, 256);
             _ovlRamWarn.Value = 3072;
-            og.Controls.Add(_ovlRamWarn, 2, 1);
+            _ovlRamWarn.Width = 130;
+            _ovlRamWarn.Location = new Point(314, 6);
+            ovlCard.Body.Controls.Add(_ovlRamWarn);
+            Label ramCrit = Ui.L("危险", Ui.F85, Ui.Muted);
+            ramCrit.Location = new Point(452, 12);
+            ovlCard.Body.Controls.Add(ramCrit);
             _ovlRamCrit = MakeNum(0, 65536, 256);
             _ovlRamCrit.Value = 3840;
-            og.Controls.Add(_ovlRamCrit, 3, 1);
+            _ovlRamCrit.Width = 130;
+            _ovlRamCrit.Location = new Point(490, 6);
+            ovlCard.Body.Controls.Add(_ovlRamCrit);
 
-            og.Controls.Add(Ui.L("磁盘（DISK）", Ui.F9, Ui.TextColor), 0, 2);
+            Label diskName = Ui.L("磁盘（DISK）", Ui.F9B, Ui.TextColor);
+            diskName.Location = new Point(0, 56);
+            ovlCard.Body.Controls.Add(diskName);
+            Label diskCap = Ui.L("上限", Ui.F85, Ui.Muted);
+            diskCap.Location = new Point(100, 58);
+            ovlCard.Body.Controls.Add(diskCap);
             _ovlDiskSize = MakeNum(1024, 65536, 512);
             _ovlDiskSize.Value = 8192;
-            og.Controls.Add(_ovlDiskSize, 1, 2);
+            _ovlDiskSize.Width = 130;
+            _ovlDiskSize.Location = new Point(138, 52);
+            ovlCard.Body.Controls.Add(_ovlDiskSize);
+            Label diskWarn = Ui.L("警告", Ui.F85, Ui.Muted);
+            diskWarn.Location = new Point(276, 58);
+            ovlCard.Body.Controls.Add(diskWarn);
             _ovlDiskWarn = MakeNum(0, 65536, 256);
             _ovlDiskWarn.Value = 6144;
-            og.Controls.Add(_ovlDiskWarn, 2, 2);
+            _ovlDiskWarn.Width = 130;
+            _ovlDiskWarn.Location = new Point(314, 52);
+            ovlCard.Body.Controls.Add(_ovlDiskWarn);
+            Label diskCrit = Ui.L("危险", Ui.F85, Ui.Muted);
+            diskCrit.Location = new Point(452, 58);
+            ovlCard.Body.Controls.Add(diskCrit);
             _ovlDiskCrit = MakeNum(0, 65536, 256);
             _ovlDiskCrit.Value = 7680;
-            og.Controls.Add(_ovlDiskCrit, 3, 2);
+            _ovlDiskCrit.Width = 130;
+            _ovlDiskCrit.Location = new Point(490, 52);
+            ovlCard.Body.Controls.Add(_ovlDiskCrit);
 
-            // 应用提交“当前生效类型”的那一套；另一种类型的参数一起记住，切换时自动套用
             Button ovlApply = Ui.B("应用缓存设置", true);
-            ovlApply.Width = 140;
-            ovlApply.Height = 30;
+            ovlApply.Width = 150;
+            ovlApply.Height = 36;
+            ovlApply.Location = new Point(0, 98);
             ovlApply.Click += delegate { ApplyOverlay(); };
-            og.Controls.Add(ovlApply, 0, 3);
+            ovlCard.Body.Controls.Add(ovlApply);
 
             Button ovlSwitch = Ui.B("切换生效类型…");
             ovlSwitch.Width = 140;
-            ovlSwitch.Height = 30;
+            ovlSwitch.Height = 32;
+            ovlSwitch.Location = new Point(158, 100);
             ovlSwitch.Click += delegate { SwitchOverlayType(); };
-            og.Controls.Add(ovlSwitch, 1, 3);
+            ovlCard.Body.Controls.Add(ovlSwitch);
 
-            // 单行提示：表格行高只有 40px，放多行文字会被裁掉（自检会报“文字超出高度”）
-            Label sizeHint = Ui.L("常用：4 GB = 4096、8 GB = 8192 MB（两套都配全）", Ui.F85, Ui.Muted);
-            sizeHint.AutoSize = false;
-            sizeHint.Size = new Size(540, 30);
-            sizeHint.TextAlign = ContentAlignment.MiddleLeft;
-            og.Controls.Add(sizeHint, 2, 3);
-            og.SetColumnSpan(sizeHint, 2);
-            ovlCard.Body.Controls.Add(og);
-            ovlCard.Body.Resize += delegate { og.Width = Math.Max(600, ovlCard.Body.ClientSize.Width); };
-
-            Label on = Ui.Wrap("说明：缓存用于存放『还没写进硬盘的改动』。内存（RAM）速度最快但占内存、断电会丢；磁盘（DISK）稳定性更好，推荐机房使用。" +
-                               "两套参数分别设置、分别记住，系统当前只会用生效类型那一套——两种都配好，才不怕切错类型时另一种还是默认小值被写满。" +
-                               "修改后需要重启生效；切换生效类型点旁边的『切换生效类型…』。", Ui.F85, Ui.Muted);
-            on.Location = new Point(0, 206);
-            on.Size = new Size(1000, 56);
-            ovlCard.Body.Controls.Add(on);
+            Label sizeHint = Ui.L("提交当前生效类型；另一套参数一起记住，重启后生效。", Ui.F85, Ui.Muted);
+            sizeHint.Location = new Point(310, 108);
+            ovlCard.Body.Controls.Add(sizeHint);
             stack.Controls.Add(ovlCard);
 
-            Card adv = new Card("高级：持久缓存（让学生作业跨重启保留）", 236);
-            Label at = Ui.Wrap(
-                "开启持久缓存后，学生写的内容会留在缓存里，重启后仍然存在，直到手动清空或注销。\r\n" +
-                "适合需要『连续两节课接着做』的场景；不适合公共机房（上一位学生的文件会留给下一位）。\r\n" +
-                "开启后请配合『清空持久缓存』在换班时复位。", Ui.F9, Ui.TextColor);
+            // ---------------- 持久缓存 ----------------
+            Card adv = new Card("持久缓存", 124);
+            Label at = Ui.Wrap("开启后学生写入跨重启保留；公共机房换班前请先清空。", Ui.F85, Ui.Muted);
             at.Location = new Point(0, 0);
-            at.Size = new Size(1000, 62);
+            at.Size = new Size(900, 16);
             adv.Body.Controls.Add(at);
 
             Button pOn = Ui.B("开启持久缓存");
-            pOn.Location = new Point(0, 68);
             pOn.Width = 130;
+            pOn.Height = 32;
+            pOn.Location = new Point(0, 24);
             pOn.Click += delegate
             {
                 if (!Confirm("开启持久缓存", "开启后学生写入的内容在重启后仍会保留，直到手动清空。\r\n\r\n确定继续？")) return;
                 RunAction(delegate { return Uwf.SetPersistent(true); }, "已开启持久缓存（重启后生效）。");
             };
             Button pOff = Ui.B("关闭持久缓存");
-            pOff.Location = new Point(140, 68);
             pOff.Width = 130;
+            pOff.Height = 32;
+            pOff.Location = new Point(138, 24);
             pOff.Click += delegate
             {
                 if (!Confirm("关闭持久缓存", "关闭后，之后的改动会在重启时丢弃（已有缓存内容可能保留到下次清空）。\r\n\r\n确定继续？")) return;
                 RunAction(delegate { return Uwf.SetPersistent(false); }, "已关闭持久缓存。");
             };
             Button pClear = Ui.Danger("清空持久缓存（换班复位）");
-            pClear.Location = new Point(280, 68);
-            pClear.Width = 200;
+            pClear.Width = 210;
+            pClear.Height = 32;
+            pClear.Location = new Point(276, 24);
             pClear.Click += delegate
             {
                 if (!Confirm("清空持久缓存", "将清空缓存中保留的学生数据，重启后系统恢复到母盘状态。\r\n\r\n确定继续？")) return;
@@ -408,15 +559,30 @@ namespace UwfTeacher
                 _volList.Items.Add(text, v.ProtectedNext);
             }
             _volList.EndUpdate();
-            _volHint.Text = _state.Volumes.Count == 0
-                ? "没有读取到磁盘卷信息。可能是权限不足或 UWF 未启用。"
-                : "勾选 = 重启后受保护。系统盘（C:）通常必须保护；数据盘可以不保护，用来保存学生作业。";
+
+            // 行视图：盘符 + 保护状态 Pill + 操作按钮（数据仍以 _volList 为准）
+            if (_volRows != null)
+            {
+                while (_volRows.Controls.Count > 0)
+                {
+                    Control c = _volRows.Controls[0];
+                    _volRows.Controls.Remove(c);
+                    c.Dispose();
+                }
+                for (int i = 0; i < _state.Volumes.Count; i++)
+                {
+                    _volRows.Controls.Add(MakeVolumeRow(i));
+                }
+                SyncVolumeRowWidths();
+            }
 
             UpdateVolumeHint();
-            _ovlUsage.Text = "当前生效：" + (_state.OverlayType == 0 ? "内存 RAM" : (_state.OverlayType == 1 ? "磁盘 DISK" : "未知（请刷新状态）")) +
-                             "    ·    当前占用 " + (_state.OverlayUsedMb >= 0 ? _state.OverlayUsedMb + " MB" : "未知") +
-                             "   ·   剩余 " + (_state.OverlayFreeMb >= 0 ? _state.OverlayFreeMb + " MB" : "未知") +
-                             "   ·   上限 " + (_state.OverlayMaxMb >= 0 ? _state.OverlayMaxMb + " MB" : "未知");
+
+            _ovlUsage.Text = "磁盘卷 " + _state.Volumes.Count + " 个 · 缓存 " +
+                             (_state.OverlayType == 0 ? "内存 RAM" : (_state.OverlayType == 1 ? "磁盘 DISK" : "未知")) +
+                             " · 已用 " + (_state.OverlayUsedMb >= 0 ? _state.OverlayUsedMb + "" : "未知") +
+                             " / 剩余 " + (_state.OverlayFreeMb >= 0 ? _state.OverlayFreeMb + "" : "未知") +
+                             " / 上限 " + (_state.OverlayMaxMb >= 0 ? _state.OverlayMaxMb + "" : "未知") + " MB";
 
             // 生效类型的三个框显示机器当前值；另一种类型显示本地记住的配置（两套分别设置、分别记住）
             int active = _state.OverlayType;
@@ -426,6 +592,90 @@ namespace UwfTeacher
             _ovlDiskSize.Value = ClampNum(active == 1 && _state.OverlayMaxMb > 0 ? _state.OverlayMaxMb : _settings.DiskSizeMb, _ovlDiskSize);
             _ovlDiskWarn.Value = ClampNum(active == 1 && _state.OverlayWarnMb > 0 ? _state.OverlayWarnMb : _settings.DiskWarnMb, _ovlDiskWarn);
             _ovlDiskCrit.Value = ClampNum(active == 1 && _state.OverlayCritMb > 0 ? _state.OverlayCritMb : _settings.DiskCritMb, _ovlDiskCrit);
+        }
+
+        /// <summary>把卷行宽度同步成行容器宽度（加行后和容器变化时都要调用）。</summary>
+        private void SyncVolumeRowWidths()
+        {
+            if (_volRows == null) return;
+            int w = _volRows.ClientSize.Width - 2;
+            if (_volRows.VerticalScroll.Visible) w -= SystemInformation.VerticalScrollBarWidth;
+            if (w < 320) w = 320;
+            foreach (Control c in _volRows.Controls) c.Width = w;
+        }
+
+        /// <summary>生成一行卷：盘符 + 卷标 / 容量 + 保护状态 Pill + 「保护 / 取消保护」按钮。</summary>
+        private Panel MakeVolumeRow(int index)
+        {
+            VolumeState v = _state.Volumes[index];
+            RoundedPanel row = new RoundedPanel();
+            row.Fill = Ui.SoftGray;
+            row.BorderColor = Ui.Border;
+            row.Height = 42;
+            row.Margin = new Padding(0, 0, 0, 6);
+
+            Label letter = Ui.L(v.Letter.Length > 0 ? v.Letter : "(无盘符)", Ui.F10B, Ui.TextColor);
+            letter.Location = new Point(14, 11);
+            row.Controls.Add(letter);
+
+            string info = v.Label.Length > 0 ? v.Label : v.VolumeName;
+            if (info.Length == 0) info = "本地磁盘";
+            if (v.CapacityGb > 0) info = info + " · " + Math.Round(v.CapacityGb) + " GB";
+            Label infoL = Ui.L(info, Ui.F9, Ui.Muted);
+            infoL.Location = new Point(84, 13);
+            row.Controls.Add(infoL);
+
+            Pill pill = new Pill("");
+            Button toggle = Ui.B("");
+            toggle.Width = 96;
+            toggle.Height = 30;
+            row.Controls.Add(pill);
+            row.Controls.Add(toggle);
+            ApplyRowVisual(pill, toggle, index);
+
+            toggle.Click += delegate
+            {
+                if (index < _volList.Items.Count)
+                {
+                    bool want = !_volList.GetItemChecked(index);
+                    _volList.SetItemChecked(index, want);
+                    ApplyRowVisual(pill, toggle, index);
+                }
+            };
+            row.Resize += delegate
+            {
+                toggle.Location = new Point(row.ClientSize.Width - 96 - 14, 6);
+                pill.Location = new Point(toggle.Left - pill.Width - 10, 8);
+            };
+            return row;
+        }
+
+        /// <summary>按 _volList 的勾选状态（重启后的目标）刷新一行的 Pill 和按钮文案。</summary>
+        private void ApplyRowVisual(Pill pill, Button toggle, int index)
+        {
+            if (index < 0 || index >= _state.Volumes.Count || index >= _volList.Items.Count) return;
+            VolumeState v = _state.Volumes[index];
+            bool next = _volList.GetItemChecked(index);
+            string text;
+            Color fg, bg, dot;
+            if (next != v.ProtectedCurrent)
+            {
+                text = next ? "重启后保护" : "重启后取消";
+                fg = Ui.Amber; bg = Ui.SoftAmber; dot = Ui.Amber;
+            }
+            else if (v.ProtectedCurrent)
+            {
+                text = "已保护";
+                fg = Ui.Green; bg = Ui.SoftGreen; dot = Ui.Green;
+            }
+            else
+            {
+                text = "未保护";
+                fg = Ui.Muted; bg = Ui.SoftGray; dot = Ui.MutedLight;
+            }
+            pill.Update(text, fg, bg, dot, TextRenderer.MeasureText(text, Ui.F9B).Width + 34);
+            toggle.Text = next ? "取消保护" : "保护";
+            pill.Location = new Point(toggle.Left - pill.Width - 10, 8);
         }
 
         private bool HasPendingVolumeChanges()
@@ -443,13 +693,28 @@ namespace UwfTeacher
             if (_volHint == null || _state == null) return;
             if (HasPendingVolumeChanges())
             {
-                _volHint.Text = "有未应用的更改：请点上方的应用磁盘保护设置提交，然后重启才会生效。";
+                _volHint.Text = "有未应用的更改：点右上「应用磁盘保护设置」提交，重启一次后生效。";
                 _volHint.ForeColor = Ui.Amber;
+                if (_volPill != null)
+                    _volPill.Update("有未应用的更改", Ui.Amber, Ui.SoftAmber, Ui.Amber,
+                                    TextRenderer.MeasureText("有未应用的更改", Ui.F9B).Width + 34);
             }
             else
             {
-                _volHint.Text = "勾选 = 重启后受保护。系统盘（C:）必须保护；数据盘可以不保护，用来保存学生作业。改动提交后需要重启一次生效。";
+                if (_state.Volumes.Count == 0)
+                    _volHint.Text = "没有读取到磁盘卷信息：可能是权限不足，或本机尚未启用 UWF。";
+                else
+                    _volHint.Text = "点行内「保护 / 取消保护」= 重启后是否受保护；系统盘（C:）必须保护，数据盘可留给学生作业。";
                 _volHint.ForeColor = Ui.Muted;
+                if (_volPill != null)
+                {
+                    int prot = 0;
+                    foreach (VolumeState v in _state.Volumes) { if (v.ProtectedCurrent) prot++; }
+                    string t = "已保护 " + prot + " / 共 " + _state.Volumes.Count;
+                    Color fg = (prot > 0 && prot == _state.Volumes.Count) ? Ui.Green : (prot == 0 ? Ui.Muted : Ui.Accent);
+                    Color bg = (prot > 0 && prot == _state.Volumes.Count) ? Ui.SoftGreen : (prot == 0 ? Ui.SoftGray : Ui.SoftBlue);
+                    _volPill.Update(t, fg, bg, fg, TextRenderer.MeasureText(t, Ui.F9B).Width + 34);
+                }
             }
         }
         private void ApplyVolumeChanges()

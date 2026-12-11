@@ -52,9 +52,9 @@ namespace UwfTeacher
             };
             Controls.Add(icon);
 
-            Label head = Wrap(headline, Ui.F10B, danger ? Ui.Red : Ui.TextColor);
-            head.Location = new Point(pad + 46, pad + 6);
-            head.Size = new Size(bodyWidth - 46, 24);
+            Label head = Wrap(headline, Ui.F12B, danger ? Ui.Red : Ui.TextColor);
+            head.Location = new Point(pad + 46, pad + 2);
+            head.Size = new Size(bodyWidth - 46, 28);
             Controls.Add(head);
 
             // 正文（**...** 加粗）

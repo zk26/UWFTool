@@ -18,7 +18,6 @@ namespace UwfTeacher
         private readonly Func<Machine, RemoteTarget> _targetFactory;
 
         private CheckedListBox _list;
-        private FlowLayoutPanel _steps;
         private TextBox _log;
         private Label _progressText;
         private int _finishedTargets;
@@ -28,11 +27,13 @@ namespace UwfTeacher
         private CheckBox _wait;
         private CheckBox _interactive;    // 以登录用户身份运行（界面出现在学生机屏幕上）
         private NumericUpDown _parallel;  // 同时处理台数
-        private Button _installButton;
+        private Button _startButton;      // 主按钮：开始安装（一键自动跑完 6 个阶段）
+        private Button _cancelButton;     // 未开始=关窗；执行中=当前阶段结束后停止
 
-        // 第 4 步：安装包 / 便携版双模式
+        // 软件来源：安装包 / 便携版双模式（原第 4 步的选择项，开始前必须全部选好）
         private RadioButton _modeInstall, _modePortable, _srcLocal, _srcRemote;
         private Panel _installRow, _portableRow;
+        private Label _srcDesc;          // 随模式/来源切换的说明行
         private TextBox _deployDir;      // 安装包放到学生机的目录
         private TextBox _portDir;
         private TextBox _portTarget;     // 便携版装到学生机的目录
@@ -40,17 +41,24 @@ namespace UwfTeacher
         private TextBox _portLink;
         private CheckBox _portDesktop;
 
-        private StepUi _s1, _s2, _s3, _s4, _s5, _s6;
+        private StepUi _s1, _s2, _s3, _s4, _s5, _s6;   // 6 个执行阶段行
         private FleetRunner _runner;
         private BusyForm _busy;
-        private string _lastDone = "";   // 最近完成的步骤名，用来判断流程是不是已经走完
+        private string _lastDone = "";   // 最近完成的阶段名，用来判断流程是不是已经走完
 
+        // 自动流程状态：_autoPhase >= 0 表示 6 阶段自动序列执行中（值 = 当前阶段下标）
+        private int _autoPhase = -1;
+        private bool _stopAuto;          // 用户取消：当前阶段结束后不再执行后续阶段
+        private int _lastOk, _lastBad;   // 刚结束阶段的成功/失败台数
+
+        private Label _machineCount;
+        private Pill _busyPill;
+
+        // 阶段行控件：一行 = 阶段名 + 状态 Pill（等待 / 执行中… / 完成 / 失败）
         private class StepUi
         {
-            public Panel Panel;
-            public Label Status;
-            public Label Desc;
-            public Button Action;
+            public Panel Row;
+            public Pill Status;
         }
 
         public RemoteInstallForm(List<Machine> machines, AppSettings settings, Func<Machine, RemoteTarget> targetFactory)
@@ -59,52 +67,91 @@ namespace UwfTeacher
             _settings = settings;
             _targetFactory = targetFactory;
 
-            Text = "远程安装向导 · 让软件在重启后仍然存在";
+            Text = "远程安装向导";
             Font = Ui.F9;
             StartPosition = FormStartPosition.CenterParent;
-            ClientSize = new Size(1000, 848);          // 高一点：底部日志不用滚动才能看见
-            MinimumSize = new Size(880, 760);
+            ClientSize = new Size(1000, 834);
+            MinimumSize = new Size(920, 780);
             MinimizeBox = false;
             BackColor = Ui.Bg;
 
             TableLayoutPanel root = new TableLayoutPanel();
             root.Dock = DockStyle.Fill;
             root.ColumnCount = 1;
-            root.RowCount = 5;
+            root.RowCount = 6;
+            root.Padding = new Padding(20, 14, 20, 8);
             root.BackColor = Ui.Bg;
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 70));
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 112));
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 458));
-            root.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));   // 标题 + 一行说明
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 150));  // 目标机器
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 198));  // 软件来源
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 230));  // 执行阶段（6 行状态）
+            root.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));  // 进度 + 日志
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 46));   // 底部动作条
             Controls.Add(root);
 
-            Label intro = Ui.Wrap("按 1 → 6 的顺序操作：灰色=未开始，蓝色=进行中，绿色=完成。本向导用的是「关闭 UWF 保护（暂停还原）」，不是维修模式，随时可恢复。" +
-                                  "目标列表来自机房总览里勾选的机器：要装 50 台就先在总览勾选/全选（或用「更多操作 → 全选」）再打开本向导。", Ui.F9, Ui.TextColor);
-            intro.Margin = new Padding(16, 12, 16, 4);
-            intro.Dock = DockStyle.Fill;
-            root.Controls.Add(intro, 0, 0);
+            // 顶部：标题 + 一行说明
+            Panel header = new Panel();
+            header.Dock = DockStyle.Fill;
+            header.Margin = new Padding(0);
+            header.BackColor = Ui.Bg;
+            header.Size = new Size(960, 44);
+            Label title = Ui.L("远程安装向导", Ui.F14B, Ui.TextColor);
+            title.Location = new Point(0, 0);
+            header.Controls.Add(title);
+            Label intro = Ui.Wrap("勾好目标机器、选好软件来源，点「开始安装」后自动依次执行 6 个阶段：关闭保护 → 重启 → 等待在线 → 分发安装 → 恢复还原 → 重启生效。", Ui.F85, Ui.Muted);
+            intro.Location = new Point(0, 27);
+            intro.Size = new Size(960, 16);
+            intro.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            header.Controls.Add(intro);
+            root.Controls.Add(header, 0, 0);
 
-            // 目标机器
-            Panel machinePanel = new Panel();
+            // 目标机器（默认按传入列表全部勾选）
+            RoundedPanel machinePanel = new RoundedPanel();
             machinePanel.Dock = DockStyle.Fill;
-            machinePanel.Margin = new Padding(16, 0, 16, 6);
-            machinePanel.BackColor = Ui.CardBg;
-            machinePanel.Paint += delegate(object s, PaintEventArgs e)
-            {
-                using (Pen p = new Pen(Ui.Border)) e.Graphics.DrawRectangle(p, 0, 0, machinePanel.Width - 1, machinePanel.Height - 1);
-            };
+            machinePanel.Margin = new Padding(0, 0, 0, 12);
+            machinePanel.Size = new Size(960, 138);
 
-            Label ml = Ui.L("目标计算机（勾选要安装的机器）", Ui.F9B, Ui.TextColor);
-            ml.Location = new Point(20, 10);
+            Label ml = Ui.L("目标机器", Ui.F10B, Ui.TextColor);
+            ml.Location = new Point(16, 6);
             machinePanel.Controls.Add(ml);
+
+            _machineCount = Ui.L("已选 0 / 0 台", Ui.F85, Ui.Accent);
+            _machineCount.Location = new Point(92, 10);
+            machinePanel.Controls.Add(_machineCount);
+
+            FlowLayoutPanel mb = new FlowLayoutPanel();
+            mb.FlowDirection = FlowDirection.LeftToRight;
+            mb.WrapContents = false;
+            mb.AutoSize = true;
+            mb.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            mb.BackColor = Ui.CardBg;
+            mb.Margin = new Padding(0);
+            mb.Location = new Point(750, 2);
+            mb.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            Button all = Ui.B("全选");
+            all.Width = 56;
+            all.Height = 28;
+            all.Click += delegate { for (int i = 0; i < _list.Items.Count; i++) _list.SetItemChecked(i, true); };
+            Button none = Ui.B("全不选");
+            none.Width = 70;
+            none.Height = 28;
+            none.Click += delegate { for (int i = 0; i < _list.Items.Count; i++) _list.SetItemChecked(i, false); };
+            Button invert = Ui.B("反选");
+            invert.Width = 56;
+            invert.Height = 28;
+            invert.Click += delegate { for (int i = 0; i < _list.Items.Count; i++) _list.SetItemChecked(i, !_list.GetItemChecked(i)); };
+            mb.Controls.Add(all);
+            mb.Controls.Add(none);
+            mb.Controls.Add(invert);
+            machinePanel.Controls.Add(mb);
 
             _list = new CheckedListBox();
             _list.Font = Ui.F9;
             _list.CheckOnClick = true;
             _list.BorderStyle = BorderStyle.FixedSingle;
-            _list.Location = new Point(20, 34);
-            _list.Size = new Size(machinePanel.Width - 140, 70);
+            _list.ItemHeight = 30;
+            _list.Location = new Point(16, 34);
+            _list.Size = new Size(928, 96);
             _list.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom;
             foreach (Machine m in _candidates)
             {
@@ -112,114 +159,78 @@ namespace UwfTeacher
                 int idx = _list.Items.Add(text);
                 _list.SetItemChecked(idx, true);
             }
+            _list.ItemCheck += delegate(object s, ItemCheckEventArgs e)
+            {
+                // 构造期间 SetItemChecked 也会触发本事件，此时窗体句柄还没建立，不能 BeginInvoke
+                if (!IsHandleCreated) return;
+                try { BeginInvoke((MethodInvoker)delegate { UpdateMachineCount(); }); }
+                catch (InvalidOperationException) { }
+            };
             machinePanel.Controls.Add(_list);
-
-            FlowLayoutPanel mb = new FlowLayoutPanel();
-            mb.FlowDirection = FlowDirection.TopDown;
-            mb.WrapContents = false;
-            mb.Location = new Point(machinePanel.Width - 110, 34);
-            mb.Size = new Size(94, 72);
-            mb.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            mb.BackColor = Ui.CardBg;
-            Button all = Ui.B("全选");
-            all.Width = 92;
-            all.Height = 28;
-            all.Click += delegate { for (int i = 0; i < _list.Items.Count; i++) _list.SetItemChecked(i, true); };
-            Button none = Ui.B("全不选");
-            none.Width = 92;
-            none.Height = 28;
-            none.Click += delegate { for (int i = 0; i < _list.Items.Count; i++) _list.SetItemChecked(i, false); };
-            mb.Controls.Add(all);
-            mb.Controls.Add(none);
-            machinePanel.Controls.Add(mb);
             root.Controls.Add(machinePanel, 0, 1);
 
-            // 步骤
-            _steps = new FlowLayoutPanel();
-            _steps.Dock = DockStyle.Fill;
-            _steps.FlowDirection = FlowDirection.TopDown;
-            _steps.WrapContents = false;
-            _steps.AutoScroll = true;
-            _steps.Margin = new Padding(16, 0, 16, 6);
-            _steps.BackColor = Ui.Bg;
-            _steps.Resize += delegate { FitStepWidths(); };
-            root.Controls.Add(_steps, 0, 2);
+            // 软件来源：原第 4 步的安装包/来源/静默参数选择整体收进来，点开始前必须选好
+            RoundedPanel srcPanel = new RoundedPanel();
+            srcPanel.Dock = DockStyle.Fill;
+            srcPanel.Margin = new Padding(0, 0, 0, 12);
+            srcPanel.Size = new Size(960, 186);
+            Label sl = Ui.L("软件来源", Ui.F10B, Ui.TextColor);
+            sl.Location = new Point(16, 6);
+            srcPanel.Controls.Add(sl);
+            BuildInstallControls(srcPanel);
+            root.Controls.Add(srcPanel, 0, 2);
 
-            _s1 = MakeStep(1, "关闭 UWF 保护（暂停还原）", "给所选机器排队“下次启动不再保护”（uwfmgr filter disable）。必须重启才生效：没重启就装，会写满缓存导致黑屏。", "关闭保护");
-            _s1.Action.Click += delegate
+            // 执行阶段：6 行状态列，点「开始安装」后自动依次执行，无需逐步确认
+            RoundedPanel phasePanel = new RoundedPanel();
+            phasePanel.Dock = DockStyle.Fill;
+            phasePanel.Margin = new Padding(0, 0, 0, 12);
+            phasePanel.Size = new Size(960, 218);
+            Label pl = Ui.L("执行阶段", Ui.F10B, Ui.TextColor);
+            pl.Location = new Point(16, 6);
+            phasePanel.Controls.Add(pl);
+
+            _s1 = MakePhase(1, "关闭保护（暂停还原）");
+            _s2 = MakePhase(2, "重启机器");
+            _s3 = MakePhase(3, "等待在线，确认保护已关");
+            _s4 = MakePhase(4, "分发并安装软件");
+            _s5 = MakePhase(5, "恢复还原（重新开启保护）");
+            _s6 = MakePhase(6, "重启生效（完成）");
+            StepUi[] phaseRows = new StepUi[] { _s1, _s2, _s3, _s4, _s5, _s6 };
+            for (int i = 0; i < phaseRows.Length; i++)
             {
-                List<Machine> t = Checked();
-                if (t.Count == 0) { MessageBox.Show(this, "请先勾选计算机。"); return; }
-                if (!Confirm("关闭 UWF 保护（暂停还原）",
-                    "将给 " + t.Count + " 台机器排队“关闭 UWF 保护”，重启后系统暂时不再还原，这时才能把软件真正装进去。\r\n\r\n" +
-                    "装完必须执行第 5 步“恢复还原”，否则这些机器会一直不还原。\r\n\r\n继续？")) return;
-                RunStep("暂停还原", delegate(Machine m) { return Remote.Action(TargetFor(m), "disable", m.State); }, _s1);
-            };
+                Panel row = phaseRows[i].Row;
+                row.Location = new Point(14, 32 + i * 30);
+                row.Size = new Size(932, 30);
+                row.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+                phasePanel.Controls.Add(row);
+            }
+            root.Controls.Add(phasePanel, 0, 3);
 
-            _s2 = MakeStep(2, "重启所选机器", "让“关闭保护”生效，重启后离线 1–2 分钟。重启被阻止时，第 3 步会提示仍在保护。", "重启所选");
-            _s2.Action.Click += delegate
-            {
-                List<Machine> t = Checked();
-                if (t.Count == 0) { MessageBox.Show(this, "请先勾选计算机。"); return; }
-                if (!Confirm("重启 " + t.Count + " 台计算机", "这些计算机会立即重启，请确认没有学生正在使用。\r\n\r\n继续？")) return;
-                RunStep("重启", delegate(Machine m) { return Remote.Action(TargetFor(m), "restart", m.State); }, _s2);
-            };
-
-            _s3 = MakeStep(3, "等待机器回到在线", "重启后等机器开机联网。点“重新检测”，直到全部在线且显示“保护已关闭”。", "重新检测");
-            _s3.Action.Click += delegate { CheckOnline(); };
-
-            _s4 = MakeStep(4, "分发并部署软件", "", "分发并安装");
-            _s4.Action.Visible = false;
-            _s4.Status.Visible = false;
-            BuildInstallControls(_s4.Panel);
-
-            _s5 = MakeStep(5, "恢复还原（重新开启 UWF 保护）", "重新开启 UWF 保护。重启后恢复还原，刚装的软件保留。", "恢复还原");
-            _s5.Action.Click += delegate
-            {
-                List<Machine> t = Checked();
-                if (t.Count == 0) { MessageBox.Show(this, "请先勾选计算机。"); return; }
-                if (!Confirm("恢复还原", "将给 " + t.Count + " 台机器重新开启 UWF 保护，重启后生效。\r\n\r\n" +
-                    "请先确认学生机上的安装程序已经结束（第 4 步显示完成、界面上不再有正在安装的窗口）。\r\n" +
-                    "安装还没结束就恢复还原并重启，会留下装了一半的系统，重启后可能黑屏。\r\n\r\n继续？")) return;
-                RunStep("恢复还原", delegate(Machine m) { return Remote.Action(TargetFor(m), "enable", m.State); }, _s5);
-            };
-
-            _s6 = MakeStep(6, "重启生效（完成）", "让恢复保护与安装结果生效：重启后系统回到全盘保护状态。", "重启所选");
-            _s6.Action.Click += delegate
-            {
-                List<Machine> t = Checked();
-                if (t.Count == 0) { MessageBox.Show(this, "请先勾选计算机。"); return; }
-                if (!Confirm("重启生效", "将重启 " + t.Count + " 台计算机，让恢复保护生效。\r\n\r\n确认没有学生正在使用？")) return;
-                RunStep("重启生效", delegate(Machine m) { return Remote.Action(TargetFor(m), "restart", m.State); }, _s6);
-            };
-
-            _steps.Controls.Add(_s1.Panel);
-            _steps.Controls.Add(_s2.Panel);
-            _steps.Controls.Add(_s3.Panel);
-            _steps.Controls.Add(_s4.Panel);
-            _steps.Controls.Add(_s5.Panel);
-            _steps.Controls.Add(_s6.Panel);
-            FitStepWidths();   // 添加后立即撑满宽度，不依赖 Resize 时机
-
-            // 日志
-            Panel logPanel = new Panel();
+            // 执行进度 + 日志
+            RoundedPanel logPanel = new RoundedPanel();
             logPanel.Dock = DockStyle.Fill;
-            logPanel.Margin = new Padding(16, 0, 16, 6);
-            logPanel.BackColor = Ui.CardBg;
-            logPanel.Paint += delegate(object s, PaintEventArgs e)
-            {
-                using (Pen p = new Pen(Ui.Border)) e.Graphics.DrawRectangle(p, 0, 0, logPanel.Width - 1, logPanel.Height - 1);
-            };
+            logPanel.Margin = new Padding(0, 0, 0, 12);
+            logPanel.Size = new Size(960, 132);
             Panel progressRow = new Panel();
             progressRow.Dock = DockStyle.Top;
-            progressRow.Height = 30;
-            progressRow.Padding = new Padding(8, 4, 8, 2);
+            progressRow.Height = 34;
             progressRow.BackColor = Ui.CardBg;
-            _progressText = Ui.L("就绪", Ui.F85, Ui.Muted);
-            _progressText.Location = new Point(0, 5);
-            _progressText.Size = new Size(560, 20);
+            _progressText = Ui.L("就绪", Ui.F9, Ui.TextColor);
+            _progressText.AutoSize = false;
+            _progressText.Location = new Point(16, 8);
+            _progressText.Size = new Size(800, 20);
             _progressText.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             progressRow.Controls.Add(_progressText);
+            _busyPill = new Pill("空闲");
+            _busyPill.Update("空闲", Ui.TextColor, Ui.SoftGray, Ui.MutedLight, 64);
+            _busyPill.Location = new Point(880, 4);
+            _busyPill.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            progressRow.Controls.Add(_busyPill);
+            progressRow.Resize += delegate
+            {
+                _progressText.Size = new Size(Math.Max(200, progressRow.ClientSize.Width - 110), 20);
+                _busyPill.Location = new Point(progressRow.ClientSize.Width - _busyPill.Width - 12, 4);
+            };
             logPanel.Controls.Add(progressRow);
 
             _log = new TextBox();
@@ -230,36 +241,43 @@ namespace UwfTeacher
             _log.BackColor = Ui.CardBg;
             _log.Font = Ui.Mono;
             _log.Dock = DockStyle.Fill;
-            logPanel.Padding = new Padding(10, 8, 10, 8);
+            logPanel.Padding = new Padding(12, 0, 12, 10);
             logPanel.Controls.Add(_log);
-            root.Controls.Add(logPanel, 0, 3);
+            root.Controls.Add(logPanel, 0, 4);
 
-            // 底部
+            // 底部动作条：开始安装（主按钮）+ 取消
             Panel footer = new Panel();
             footer.Dock = DockStyle.Fill;
+            footer.Margin = new Padding(0);
             footer.BackColor = Ui.Bg;
-            Button close = Ui.B("关闭");
-            close.Width = 96;
-            close.Height = 34;
-            close.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            close.Location = new Point(footer.Width - 112, 8);
-            close.Click += delegate { Close(); };
-            footer.Controls.Add(close);
-            footer.Resize += delegate { close.Location = new Point(footer.Width - 112, 8); };
-            Label tip = Ui.L("关闭向导不会撤销已经排队到目标机的操作。", Ui.F85, Ui.Muted);
-            tip.Location = new Point(16, 16);
+            footer.Size = new Size(960, 46);
+            Label tip = Ui.L("执行中点「取消」：当前阶段结束后停止后续阶段；未开始时点「取消」直接关闭向导。", Ui.F85, Ui.Muted);
+            tip.Location = new Point(0, 15);
             footer.Controls.Add(tip);
-            root.Controls.Add(footer, 0, 4);
+            _cancelButton = Ui.B("取消");
+            _cancelButton.Size = new Size(88, 32);
+            _cancelButton.Location = new Point(772, 7);
+            _cancelButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            _cancelButton.Click += delegate { OnCancelClick(); };
+            footer.Controls.Add(_cancelButton);
+            _startButton = Ui.B("开始安装", true);
+            _startButton.Size = new Size(120, 36);
+            _startButton.Location = new Point(840, 5);
+            _startButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            _startButton.Click += delegate { OnStartClick(); };
+            footer.Controls.Add(_startButton);
+            root.Controls.Add(footer, 0, 5);
 
-            LogLine("向导已就绪，共 " + _candidates.Count + " 台计算机。");
-            SetStatus(_s1, "未开始", Ui.Muted);
-            SetStatus(_s2, "未开始", Ui.Muted);
-            SetStatus(_s3, "未开始", Ui.Muted);
-            SetStatus(_s4, "未开始", Ui.Muted);
-            SetStatus(_s5, "未开始", Ui.Muted);
-            SetStatus(_s6, "未开始", Ui.Muted);
+            LogLine("向导已就绪，共 " + _candidates.Count + " 台计算机。勾好机器与软件来源后点「开始安装」。");
+            SetStatus(_s1, "等待", Ui.Muted);
+            SetStatus(_s2, "等待", Ui.Muted);
+            SetStatus(_s3, "等待", Ui.Muted);
+            SetStatus(_s4, "等待", Ui.Muted);
+            SetStatus(_s5, "等待", Ui.Muted);
+            SetStatus(_s6, "等待", Ui.Muted);
+            UpdateMachineCount();
 
-            // 打开向导就自动查一遍机器现状：已经关过保护的不再让你从第 1 步点起
+            // 打开向导就自动查一遍机器现状：已经关过保护的，开始安装时会自动衔接
             Shown += delegate(object s, EventArgs e)
             {
                 try { BeginInvoke((MethodInvoker)delegate { AutoCheckState(); }); }
@@ -276,6 +294,7 @@ namespace UwfTeacher
                         e.Cancel = true;
                         return;
                     }
+                    _stopAuto = true;
                     _runner.Cancel();
                 }
             };
@@ -288,65 +307,73 @@ namespace UwfTeacher
 
         private void BuildInstallControls(Panel host)
         {
-            // 第 4 步说明行放模式相关提示，给足宽度（标题右侧是模式/来源单选）
-            _s4.Desc.Anchor = AnchorStyles.Top | AnchorStyles.Left;
-            _s4.Desc.Size = new Size(880, 62);       // 三行：说明文字较长，24px 会被裁掉
-            _s4.Panel.Resize += delegate { _s4.Desc.Width = Math.Max(300, _s4.Panel.Width - 60); };
+            // 说明行：随模式 / 来源切换（原第 4 步卡片上的说明）
+            _srcDesc = Ui.Wrap("", Ui.F85, Ui.Muted);
+            _srcDesc.Location = new Point(16, 32);
+            _srcDesc.Size = new Size(928, 32);
+            _srcDesc.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            host.Controls.Add(_srcDesc);
 
-            // 标题行右侧：模式 + 来源
+            // 模式 / 来源一行
+            FlowLayoutPanel modeRow = new FlowLayoutPanel();
+            modeRow.Location = new Point(16, 70);
+            modeRow.Size = new Size(928, 28);
+            modeRow.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            modeRow.WrapContents = false;
+            modeRow.FlowDirection = FlowDirection.LeftToRight;
+            modeRow.BackColor = Ui.CardBg;
+
             _modeInstall = new RadioButton();
             _modeInstall.Text = "安装包";
             _modeInstall.Font = Ui.F9;
             _modeInstall.AutoSize = true;
-            _modeInstall.Location = new Point(300, 5);
             _modeInstall.Checked = true;
-            host.Controls.Add(_modeInstall);
+            modeRow.Controls.Add(_modeInstall);
 
             _modePortable = new RadioButton();
             _modePortable.Text = "便携版（目录）";
             _modePortable.Font = Ui.F9;
             _modePortable.AutoSize = true;
-            _modePortable.Location = new Point(386, 5);
-            host.Controls.Add(_modePortable);
+            modeRow.Controls.Add(_modePortable);
 
-            Label srcL = Ui.L("来源", Ui.F9, Ui.Muted);
-            srcL.Location = new Point(530, 6);
-            host.Controls.Add(srcL);
+            Label srcL = Ui.L("来源", Ui.F85, Ui.Muted);
+            srcL.Margin = new Padding(16, 6, 6, 0);
+            modeRow.Controls.Add(srcL);
 
             _srcLocal = new RadioButton();
             _srcLocal.Text = "从教师机分发";
             _srcLocal.Font = Ui.F9;
             _srcLocal.AutoSize = true;
-            _srcLocal.Location = new Point(572, 5);
             _srcLocal.Checked = true;
-            host.Controls.Add(_srcLocal);
+            modeRow.Controls.Add(_srcLocal);
 
             _srcRemote = new RadioButton();
             _srcRemote.Text = "文件已在学生机（电子教室等已传好）";
             _srcRemote.Font = Ui.F9;
             _srcRemote.AutoSize = true;
-            _srcRemote.Location = new Point(688, 5);
-            host.Controls.Add(_srcRemote);
+            modeRow.Controls.Add(_srcRemote);
+            host.Controls.Add(modeRow);
 
             // 安装包区（两行）
             _installRow = new Panel();
-            _installRow.Location = new Point(0, 88);
-            _installRow.Size = new Size(940, 62);
+            _installRow.Location = new Point(16, 104);
+            _installRow.Size = new Size(928, 74);
+            _installRow.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             _installRow.BackColor = Ui.CardBg;
             Label l = Ui.L("安装包", Ui.F9, Ui.TextColor);
-            l.Location = new Point(0, 4);
+            l.Location = new Point(0, 7);
             _installRow.Controls.Add(l);
 
             _installer = new TextBox();
             Ui.StyleInput(_installer);
-            _installer.Location = new Point(46, 0);
-            _installer.Width = 256;
+            _installer.Location = new Point(56, 2);
+            _installer.Width = 240;
             _installRow.Controls.Add(_installer);
 
             Button browse = Ui.B("浏览…");
-            browse.Location = new Point(308, -1);
+            browse.Location = new Point(300, 1);
             browse.Width = 64;
-            browse.Height = 28;
+            browse.Height = 30;
             browse.Click += delegate
             {
                 OpenFileDialog dlg = new OpenFileDialog();
@@ -362,7 +389,7 @@ namespace UwfTeacher
             _silent.Font = Ui.F85;
             _silent.AutoSize = true;
             _silent.Checked = true;
-            _silent.Location = new Point(384, 2);
+            _silent.Location = new Point(378, 6);
             _installRow.Controls.Add(_silent);
 
             _wait = new CheckBox();
@@ -370,21 +397,21 @@ namespace UwfTeacher
             _wait.Font = Ui.F85;
             _wait.AutoSize = true;
             _wait.Checked = true;
-            _wait.Location = new Point(472, 2);
+            _wait.Location = new Point(462, 6);
             _installRow.Controls.Add(_wait);
 
             Label ddl = Ui.L("放到学生机", Ui.F85, Ui.Muted);
-            ddl.Location = new Point(0, 38);
+            ddl.Location = new Point(0, 43);
             _installRow.Controls.Add(ddl);
             _deployDir = new TextBox();
             Ui.StyleInput(_deployDir);
-            _deployDir.Location = new Point(72, 34);
-            _deployDir.Width = 256;
+            _deployDir.Location = new Point(74, 38);
+            _deployDir.Width = 240;
             _deployDir.Text = @"C:\Windows\Temp\UWFTeacher\deploy";
             _installRow.Controls.Add(_deployDir);
 
             Label pl = Ui.L("同时台数", Ui.F85, Ui.Muted);
-            pl.Location = new Point(350, 38);
+            pl.Location = new Point(330, 43);
             _installRow.Controls.Add(pl);
 
             _parallel = new NumericUpDown();
@@ -392,51 +419,51 @@ namespace UwfTeacher
             _parallel.Maximum = 8;
             _parallel.Value = 4;
             _parallel.Width = 52;
-            _parallel.Location = new Point(410, 34);
+            _parallel.Location = new Point(392, 36);
             _parallel.Font = Ui.F9;
             _installRow.Controls.Add(_parallel);
 
-            // 文案短一点：详细说明放在上方的 _s4.Desc 里
             _interactive = new CheckBox();
             _interactive.Text = "以登录用户运行";
             _interactive.Font = Ui.F85;
             _interactive.AutoSize = true;
-            _interactive.Location = new Point(484, 38);
+            _interactive.Location = new Point(462, 40);
             _installRow.Controls.Add(_interactive);
 
             Label eal = Ui.L("附加参数（可选）", Ui.F85, Ui.Muted);
-            eal.Location = new Point(600, 38);
+            eal.Location = new Point(576, 43);
             _installRow.Controls.Add(eal);
 
             _extraArgs = new TextBox();
             Ui.StyleInput(_extraArgs);
-            _extraArgs.Location = new Point(706, 34);
-            _extraArgs.Width = 160;
+            _extraArgs.Location = new Point(672, 38);
+            _extraArgs.Width = 150;
             _extraArgs.Text = "";
             _installRow.Controls.Add(_extraArgs);
             host.Controls.Add(_installRow);
 
             // 便携版区（两行）
             _portableRow = new Panel();
-            _portableRow.Location = new Point(0, 88);
-            _portableRow.Size = new Size(940, 62);
+            _portableRow.Location = new Point(16, 104);
+            _portableRow.Size = new Size(928, 74);
+            _portableRow.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             _portableRow.BackColor = Ui.CardBg;
             _portableRow.Visible = false;
 
             Label dl = Ui.L("目录", Ui.F9, Ui.TextColor);
-            dl.Location = new Point(0, 4);
+            dl.Location = new Point(0, 7);
             _portableRow.Controls.Add(dl);
 
             _portDir = new TextBox();
             Ui.StyleInput(_portDir);
-            _portDir.Location = new Point(46, 0);
-            _portDir.Width = 256;
+            _portDir.Location = new Point(46, 2);
+            _portDir.Width = 230;
             _portableRow.Controls.Add(_portDir);
 
             Button browseDir = Ui.B("浏览…");
-            browseDir.Location = new Point(308, -1);
+            browseDir.Location = new Point(280, 1);
             browseDir.Width = 64;
-            browseDir.Height = 28;
+            browseDir.Height = 30;
             browseDir.Click += delegate
             {
                 FolderBrowserDialog dlg = new FolderBrowserDialog();
@@ -455,29 +482,29 @@ namespace UwfTeacher
             _portableRow.Controls.Add(browseDir);
 
             Label tl = Ui.L("装到学生机", Ui.F85, Ui.Muted);
-            tl.Location = new Point(388, 4);
+            tl.Location = new Point(362, 7);
             _portableRow.Controls.Add(tl);
             _portTarget = new TextBox();
             Ui.StyleInput(_portTarget);
-            _portTarget.Location = new Point(460, 0);
+            _portTarget.Location = new Point(436, 2);
             _portTarget.Width = 200;
             _portTarget.Text = @"C:\Program Files";
             _portableRow.Controls.Add(_portTarget);
 
             Label el = Ui.L("快捷启动程序", Ui.F85, Ui.Muted);
-            el.Location = new Point(0, 38);
+            el.Location = new Point(0, 43);
             _portableRow.Controls.Add(el);
 
             _portExe = new TextBox();
             Ui.StyleInput(_portExe);
-            _portExe.Location = new Point(86, 34);
-            _portExe.Width = 170;
+            _portExe.Location = new Point(92, 38);
+            _portExe.Width = 160;
             _portableRow.Controls.Add(_portExe);
 
             Button browseExe = Ui.B("选程序…");
-            browseExe.Location = new Point(262, 33);
-            browseExe.Width = 72;
-            browseExe.Height = 28;
+            browseExe.Location = new Point(258, 35);
+            browseExe.Width = 76;
+            browseExe.Height = 30;
             browseExe.Click += delegate
             {
                 string baseDir = (_portDir.Text ?? "").Trim();
@@ -518,13 +545,13 @@ namespace UwfTeacher
             _portableRow.Controls.Add(browseExe);
 
             Label nl = Ui.L("快捷方式名", Ui.F85, Ui.Muted);
-            nl.Location = new Point(352, 38);
+            nl.Location = new Point(344, 43);
             _portableRow.Controls.Add(nl);
 
             _portLink = new TextBox();
             Ui.StyleInput(_portLink);
-            _portLink.Location = new Point(424, 34);
-            _portLink.Width = 120;
+            _portLink.Location = new Point(418, 38);
+            _portLink.Width = 130;
             _portableRow.Controls.Add(_portLink);
 
             _portDesktop = new CheckBox();
@@ -532,15 +559,9 @@ namespace UwfTeacher
             _portDesktop.Font = Ui.F85;
             _portDesktop.AutoSize = true;
             _portDesktop.Checked = true;
-            _portDesktop.Location = new Point(560, 36);
+            _portDesktop.Location = new Point(562, 40);
             _portableRow.Controls.Add(_portDesktop);
             host.Controls.Add(_portableRow);
-
-            _installButton = Ui.B("分发并安装", true);
-            _installButton.Size = new Size(150, 30);
-            _installButton.Location = new Point(720, 0);
-            _installButton.Click += delegate { DoInstall(); };
-            _installRow.Controls.Add(_installButton);
 
             EventHandler sync = delegate
             {
@@ -552,28 +573,21 @@ namespace UwfTeacher
                 browseDir.Enabled = !remote;
                 _deployDir.Enabled = !remote;
                 _portTarget.Enabled = !remote;
-                _installButton.Text = portable ? "分发并创建快捷方式" : "分发并安装";
                 if (portable)
                 {
-                    _portableRow.Controls.Add(_installButton);
-                    _installButton.Location = new Point(720, 16);
-                    _s4.Desc.Text = remote
-                        ? "目录已传到学生机：填学生机上的目录路径，选好快捷启动的程序，本工具在公共桌面创建快捷方式。"
-                        : "目录自动上传到学生机的指定位置（默认 C:\\Program Files\\），选好快捷启动的程序，公共桌面快捷方式全自动创建。";
-                    _s4.Panel.Height = 154;
+                    _srcDesc.Text = remote
+                        ? "目录已在学生机：填学生机上的目录路径，选好快捷启动的程序，本工具在公共桌面创建快捷方式。"
+                        : "目录自动上传到学生机（默认 C:\\Program Files\\<目录名>），选好快捷启动的程序，公共桌面快捷方式全自动创建。";
                 }
                 else
                 {
-                    _installRow.Controls.Add(_installButton);
-                    _installButton.Location = new Point(720, 0);
-                    _s4.Desc.Text = remote
-                        ? "文件已由电子教室传到学生机：填学生机上的完整路径，远程拉起安装（先切到该目录再运行，输出与退出码会回传到日志）。"
-                        : "安装包自动上传并远程运行。勾「静默安装」会先识别安装包类型再给参数（Inno→/VERYSILENT、NSIS→/S、MSI→/quiet），" +
-                          "识别不准可在「附加参数」里改；输入法等按用户安装的软件请勾「以登录用户运行」。";
-                    _s4.Panel.Height = 154;
+                    _srcDesc.Text = remote
+                        ? "文件已由电子教室传到学生机：填学生机上的完整路径，远程拉起安装（先切到该目录再运行，输出与退出码回传日志）。"
+                        : "安装包自动上传并静默运行：参数按安装包类型自动选（Inno→/VERYSILENT、NSIS→/S、MSI→/quiet），" +
+                          "识别不准可在「附加参数」改；输入法等按用户安装的软件请勾「以登录用户运行」。";
                 }
                 // 安全提示：装之前必须确认保护已关闭，否则会写满 UWF 缓存导致重启黑屏
-                _s4.Desc.Text += "  装前自动确认保护已关闭，未生效的机器会跳过。";
+                _srcDesc.Text += "  装前自动确认保护已关闭，未生效的机器会跳过。";
             };
             _modeInstall.CheckedChanged += sync;
             _modePortable.CheckedChanged += sync;
@@ -581,70 +595,241 @@ namespace UwfTeacher
             _srcRemote.CheckedChanged += sync;
             sync(null, EventArgs.Empty);
         }
-        private void FitStepWidths()
+        // ------------------------------------------------------------ 自动流程
+
+        /// <summary>主按钮：校验选择 → 一次性合并确认（原 6 步的风险提示都在）→ 自动顺序执行 6 个阶段。</summary>
+        private void OnStartClick()
         {
-            if (_steps == null) return;
-            int w = _steps.ClientSize.Width - 2;
-            if (w < 400) w = 400;
-            foreach (Control c in _steps.Controls) c.Width = w;
+            if (_runner != null && _runner.Running) return;
+            List<Machine> t = Checked();
+            if (t.Count == 0) { MessageBox.Show(this, "请先勾选计算机。"); return; }
+            string plan = _modePortable.Checked ? PreparePortablePlan() : PrepareInstallerPlan();
+            if (plan == null) return;
+            if (!ConfirmStart(t, plan)) return;
+            StartAuto();
         }
 
-        private StepUi MakeStep(int number, string title, string desc, string buttonText)
+        /// <summary>校验安装包模式的选择项，返回确认用的摘要；返回 null 表示没填好（已提示）。</summary>
+        private string PrepareInstallerPlan()
         {
-            Panel p = new Panel();
-            p.Height = 56;
-            p.Margin = new Padding(0, 0, 0, 4);
-            p.BackColor = Ui.SoftGray;
-            p.Paint += delegate(object s, PaintEventArgs e)
+            bool remote = _srcRemote.Checked;
+            string file = (_installer.Text ?? "").Trim();
+            if (file.Length == 0)
             {
-                using (Pen pen = new Pen(Ui.Border)) e.Graphics.DrawRectangle(pen, 0, 0, p.Width - 1, p.Height - 1);
-            };
-
-            Label num = new Label();
-            num.Text = number.ToString();
-            num.Font = Ui.F9B;
-            num.ForeColor = Color.White;
-            num.BackColor = Ui.Accent;
-            num.TextAlign = ContentAlignment.MiddleCenter;
-            num.Size = new Size(26, 26);
-            num.Location = new Point(14, 15);
-            Ui.ApplyRegion(num, 13);
-            p.Controls.Add(num);
-
-            Label t = Ui.L(title, Ui.F9B, Ui.TextColor);
-            t.Location = new Point(52, 6);
-            p.Controls.Add(t);
-
-            Label d = Ui.Wrap(desc, Ui.F85, Ui.Muted);
-            d.Location = new Point(52, 26);
-            d.Size = new Size(Math.Max(200, p.Width - 230), 22);
-            p.Controls.Add(d);
-
-            Label status = Ui.L("未开始", Ui.F85, Ui.Muted);
-            status.AutoSize = false;
-            status.TextAlign = ContentAlignment.MiddleCenter;
-            status.Size = new Size(150, 18);
-            status.Location = new Point(p.Width - 164, 36);
-            p.Controls.Add(status);
-
-            Button action = Ui.B(buttonText);
-            action.Size = new Size(150, 28);
-            action.Location = new Point(p.Width - 164, 8);
-            p.Controls.Add(action);
-
-            p.Resize += delegate
+                MessageBox.Show(this, remote ? "请填写学生机上的安装包完整路径。" : "请选择一个安装包。");
+                return null;
+            }
+            if (!remote && !File.Exists(file))
             {
-                int right = p.ClientSize.Width - 164;
-                d.Width = Math.Max(200, right - d.Left - 12);
-                status.Location = new Point(right, 36);
-                action.Location = new Point(right, 4);
-            };
+                MessageBox.Show(this, "请选择一个存在的安装包。");
+                return null;
+            }
+            InstallerInfo pkg = DetectInstaller(file);
+            string args = "";
+            if (_silent.Checked) args = pkg.SilentArgs;
+            string extra = (_extraArgs.Text ?? "").Trim();
+            if (extra.Length > 0) args = args.Length > 0 ? args + " " + extra : extra;
+            string deployDir = (_deployDir.Text ?? "").Trim();
+            if (deployDir.Length == 0) deployDir = @"C:\Windows\Temp\UWFTeacher\deploy";
+            return (remote ? "学生机路径：" : "安装包：") + file +
+                   "\r\n安装包类型：" + pkg.TypeName +
+                   (remote ? "" : "\r\n放到学生机：" + deployDir) +
+                   "\r\n安装方式：" + (args.Length > 0 ? "静默安装（参数 " + args + "）" : "不加静默参数（可能弹安装界面）") +
+                   (_interactive.Checked ? "，以登录用户身份运行" : "") +
+                   (_wait.Checked ? "，等待安装结束" : "，不等待安装结束");
+        }
+
+        /// <summary>校验便携版模式的选择项，返回确认用的摘要；返回 null 表示没填好（已提示）。</summary>
+        private string PreparePortablePlan()
+        {
+            bool remote = _srcRemote.Checked;
+            string dir = (_portDir.Text ?? "").Trim();
+            string exeRel = (_portExe.Text ?? "").Trim().Replace('/', '\\').TrimStart('\\');
+            string linkName = (_portLink.Text ?? "").Trim();
+            bool desktop = _portDesktop.Checked;
+            if (dir.Length == 0) { MessageBox.Show(this, remote ? "请填写学生机上的目录完整路径。" : "请选择便携版软件的文件夹。"); return null; }
+            if (!remote && !Directory.Exists(dir)) { MessageBox.Show(this, "文件夹不存在：" + dir); return null; }
+            if (exeRel.Length == 0) { MessageBox.Show(this, "请填写快捷启动程序（目录内的相对路径，如 MyApp.exe）。"); return null; }
+            if (desktop && linkName.Length == 0) { MessageBox.Show(this, "请填写快捷方式名称。"); return null; }
+            string targetParent = (_portTarget.Text ?? "").Trim();
+            if (targetParent.Length == 0) targetParent = @"C:\Program Files";
+            return (remote ? "学生机目录：" : "本地目录：") + dir +
+                   (remote ? "" : "\r\n装到学生机：" + targetParent + "\\<目录名>") +
+                   "\r\n快捷启动程序：" + exeRel +
+                   (desktop ? "\r\n公共桌面快捷方式：" + linkName : "\r\n（不创建快捷方式）");
+        }
+
+        /// <summary>
+        /// 开始前的一次性确认：把原 6 步各自的风险提示合并进一个弹窗，之后 6 个阶段自动连续执行、不再逐步确认。
+        /// </summary>
+        private bool ConfirmStart(List<Machine> t, string plan)
+        {
+            int n = t.Count;
+            string text =
+                "点「确定」后将自动连续执行 6 个阶段（中途不再逐步确认），目标 " + n + " 台计算机。\r\n\r\n" +
+                "【1 关闭保护】将给 " + n + " 台机器排队“关闭 UWF 保护”（暂停还原），重启后系统暂时不再还原，这时才能把软件真正装进去；" +
+                "装完必须执行“恢复还原”，否则这些机器会一直不还原。\r\n\r\n" +
+                "【2 重启】这些计算机会立即重启，请确认没有学生正在使用。\r\n\r\n" +
+                "【3 等待在线】重启后机器离线 1–2 分钟，工具会自动等待所有机器重新上线并确认保护已关闭；若机器一直不在线或保护未关闭，流程会停在这一步。\r\n\r\n" +
+                "【4 分发安装】" + plan + "\r\n" +
+                "注意：在保护状态下安装，写入会全部进 UWF 缓存，缓存写满后机器重启就会黑屏、进不了桌面——工具装前会逐台确认保护已关闭，未生效的机器会跳过。\r\n\r\n" +
+                "【5 恢复还原】将给 " + n + " 台机器重新开启 UWF 保护，重启后生效。安装还没结束就恢复还原并重启，会留下装了一半的系统，重启后可能黑屏" +
+                (_modePortable.Checked || _wait.Checked
+                    ? "（安装阶段会等每台机器装完再继续）"
+                    : "（当前未勾选「等待安装结束」，请确认安装可以在后台安全中断）") + "。\r\n\r\n" +
+                "【6 重启生效】最后将重启这些计算机，让恢复保护生效；重启后学生机回到全盘保护状态，软件仍在。请确认没有学生正在使用。\r\n\r\n" +
+                "确认开始？";
+            return Confirm("开始自动安装", text);
+        }
+
+        private void StartAuto()
+        {
+            _stopAuto = false;
+            _autoPhase = 0;
+            LogLine("自动流程开始：目标 " + Checked().Count + " 台，依次执行 6 个阶段。");
+            RunPhase(0);
+        }
+
+        /// <summary>执行第 idx 个阶段；RunStep/DoInstall 返回时遮罩已关，交给 AfterPhase 决定继续还是停。</summary>
+        private void RunPhase(int idx)
+        {
+            _autoPhase = idx;
+            if (idx == 0)
+                RunStep("暂停还原", delegate(Machine m) { return Remote.Action(TargetFor(m), "disable", m.State); }, _s1);
+            else if (idx == 1)
+                RunStep("重启", delegate(Machine m) { return Remote.Action(TargetFor(m), "restart", m.State); }, _s2);
+            else if (idx == 2)
+                RunStep("等待在线", delegate(Machine m) { return WaitOnlineResult(m); }, _s3);
+            else if (idx == 3)
+                DoInstall();
+            else if (idx == 4)
+                RunStep("恢复还原", delegate(Machine m) { return Remote.Action(TargetFor(m), "enable", m.State); }, _s5);
+            else if (idx == 5)
+                RunStep("重启生效", delegate(Machine m) { return Remote.Action(TargetFor(m), "restart", m.State); }, _s6);
+            AfterPhase(idx);
+        }
+
+        /// <summary>阶段收尾：取消→停；有失败→停并提示；全部完成→收尾；否则自动进入下一阶段。</summary>
+        private void AfterPhase(int idx)
+        {
+            if (_stopAuto) { StopAuto("已取消", "已取消"); return; }
+            if (_lastBad > 0) { StopAuto("阶段失败", "已停止"); return; }
+            if (idx >= 5) { FinishAuto(); return; }
+            RunPhase(idx + 1);
+        }
+
+        /// <summary>流程停止：没执行到的阶段标成「已取消/已停止」，解锁界面。</summary>
+        private void StopAuto(string why, string restText)
+        {
+            int stopped = _autoPhase;
+            _autoPhase = -1;
+            StepUi[] all = new StepUi[] { _s1, _s2, _s3, _s4, _s5, _s6 };
+            for (int i = stopped + 1; i < all.Length; i++) SetStatus(all[i], restText, Ui.Muted);
+            SetButtons(true);
+            LogLine("自动流程停止（" + why + "）：第 " + (stopped + 1) + " 个阶段之后的操作没有执行。");
+            if (why == "阶段失败")
+            {
+                MessageBox.Show(this,
+                    "阶段【" + PhaseName(stopped) + "】有 " + _lastBad + " 台失败，自动流程已停止，后续阶段不会执行。\r\n\r\n" +
+                    "可在下方日志查看失败原因；处理后再点「开始安装」。",
+                    "流程已停止", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        }
+
+        private void FinishAuto()
+        {
+            _autoPhase = -1;
+            _lastDone = "重启生效";
+            SetButtons(true);
+            RefreshStepState();
+            LogLine("自动流程全部完成：学生机已重启并回到全盘保护状态，刚装的软件仍在。");
+            MessageBox.Show(this, "6 个阶段全部完成。\r\n\r\n学生机已重启并回到全盘保护状态，刚装的软件仍在。",
+                            "安装完成", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+
+        private static string PhaseName(int idx)
+        {
+            string[] names = new string[] { "关闭保护", "重启", "等待在线", "分发安装", "恢复还原", "重启生效" };
+            return names[idx];
+        }
+
+        /// <summary>取消键：未开始（或已结束）直接关窗；执行中请求取消，当前阶段结束后停止后续阶段。</summary>
+        private void OnCancelClick()
+        {
+            if (_autoPhase < 0 && (_runner == null || !_runner.Running))
+            {
+                Close();
+                return;
+            }
+            _stopAuto = true;
+            if (_runner != null) _runner.Cancel();
+            LogLine("已请求取消：当前阶段结束后停止，不再执行后续阶段。");
+        }
+
+        /// <summary>
+        /// 阶段 3 的逐台动作：重启后轮询查询，直到在线且保护已关。
+        /// 重启一般 1–2 分钟；超过预算（约 7 分钟）算失败，整个流程停止。
+        /// </summary>
+        private UwfResult WaitOnlineResult(Machine m)
+        {
+            Func<bool> cancelled = delegate { return _runner != null && _runner.Cancelled; };
+            UwfResult r = new UwfResult();
+            r.Command = "等待在线并确认保护已关闭";
+            int maxAttempts = 14;
+            for (int attempt = 1; attempt <= maxAttempts; attempt++)
+            {
+                if (cancelled())
+                {
+                    r.ExitCode = 1;
+                    r.StdErr = "已取消";
+                    return r;
+                }
+                RemoteState st = Remote.Query(TargetFor(m), 20000);
+                m.State = st;
+                m.LastSeen = DateTime.Now;
+                if (st != null && st.Ok)
+                {
+                    m.StatusText = "正常";
+                    bool ready = !st.UwfPresent || st.InMaintenance || !st.FilterCurrent;
+                    if (ready) return r;      // ExitCode 0 → 成功
+                    if (attempt == 1) PostLog("  · " + m.Name + " 在线，但保护还没关闭，继续等重启生效…");
+                }
+                else
+                {
+                    m.StatusText = "失败";
+                    if (attempt == 1) PostLog("  · " + m.Name + " 还没上线，继续等待…");
+                }
+                if (attempt < maxAttempts) System.Threading.Thread.Sleep(15000);
+            }
+            r.ExitCode = 1;
+            r.StdErr = "等待超时（约 7 分钟）：机器一直离线或保护未关闭（重启可能被阻止）";
+            return r;
+        }
+
+        private void UpdateMachineCount()
+        {
+            if (_machineCount == null || _machineCount.IsDisposed) return;
+            _machineCount.Text = "已选 " + Checked().Count + " / " + _candidates.Count + " 台";
+        }
+
+        /// <summary>生成一个阶段行：阶段名 + 右侧状态 Pill（等待 / 执行中… / 完成 / 失败）。</summary>
+        private StepUi MakePhase(int number, string title)
+        {
+            Panel row = new Panel();
+            row.BackColor = Ui.CardBg;
+
+            Label name = Ui.L(number + "  " + title, Ui.F9, Ui.TextColor);
+            name.Location = new Point(4, 7);
+            row.Controls.Add(name);
+
+            Pill status = new Pill("等待");
+            status.Width = 132;
+            row.Controls.Add(status);
+            row.Resize += delegate { status.Location = new Point(row.ClientSize.Width - status.Width - 4, 2); };
 
             StepUi ui = new StepUi();
-            ui.Panel = p;
+            ui.Row = row;
             ui.Status = status;
-            ui.Desc = d;
-            ui.Action = action;
             return ui;
         }
 
@@ -799,11 +984,16 @@ namespace UwfTeacher
             catch { return ""; }
         }
 
+        /// <summary>阶段行状态 Pill：按语义色映射（绿=完成、琥珀=执行/警告、蓝=进行中、灰=等待/取消）。</summary>
         private void SetStatus(StepUi step, string text, Color color)
         {
             if (step == null || step.Status == null || step.Status.IsDisposed) return;
-            step.Status.Text = text;
-            step.Status.ForeColor = color;
+            int w = step.Status.Width;
+            if (color == Ui.Green) step.Status.Update(text, Ui.TextColor, Ui.SoftGreen, Ui.Green, w);
+            else if (color == Ui.Amber) step.Status.Update(text, Ui.TextColor, Ui.SoftAmber, Ui.Amber, w);
+            else if (color == Ui.Accent) step.Status.Update(text, Ui.TextColor, Ui.SoftBlue, Ui.Accent, w);
+            else if (color == Ui.Red) step.Status.Update(text, Ui.TextColor, Ui.SoftRed, Ui.Red, w);
+            else step.Status.Update(text, Ui.Muted, Ui.SoftGray, Ui.MutedLight, w);
         }
 
         private bool Confirm(string title, string text)
@@ -821,7 +1011,12 @@ namespace UwfTeacher
         private void ShowBusy(string title, string text, int total)
         {
             CloseBusy();
-            _busy = new BusyForm(title, text, total, delegate { if (_runner != null) _runner.Cancel(); });
+            SetBusyPill(true);
+            _busy = new BusyForm(title, text, total, delegate
+            {
+                if (_autoPhase >= 0) _stopAuto = true;   // 自动流程中从遮罩取消 = 取消整个流程
+                if (_runner != null) _runner.Cancel();
+            });
         }
 
         private void UpdateBusy(int done, int total, string text)
@@ -831,10 +1026,19 @@ namespace UwfTeacher
 
         private void CloseBusy()
         {
+            SetBusyPill(false);
             if (_busy == null) return;
             BusyForm b = _busy;
             _busy = null;
             b.CloseFromOwner();
+        }
+
+        /// <summary>日志区右上角的状态 Pill：执行中 / 空闲。</summary>
+        private void SetBusyPill(bool running)
+        {
+            if (_busyPill == null || _busyPill.IsDisposed) return;
+            if (running) _busyPill.Update("执行中…", Ui.TextColor, Ui.SoftAmber, Ui.Amber, 92);
+            else _busyPill.Update("空闲", Ui.TextColor, Ui.SoftGray, Ui.MutedLight, 64);
         }
 
         private void WaitBusy()
@@ -896,7 +1100,7 @@ namespace UwfTeacher
             };
             _runner.Completed = delegate(Machine m)
             {
-                if (m.LastError.Length == 0) { ok++; LogLine("  √ " + m.Name + "：" + title + " 已提交"); }
+                if (m.LastError.Length == 0) { ok++; LogLine("  √ " + m.Name + "：" + title + (title == "等待在线" ? " 确认完成" : " 已提交")); }
                 else { bad++; LogLine("  × " + m.Name + "：" + m.LastError); }
             };
             _runner.Progress = delegate(int done, int total)
@@ -906,14 +1110,17 @@ namespace UwfTeacher
             _runner.Finished = delegate
             {
                 SetButtons(true);
-                SetStatus(step, "完成 " + ok + " / 失败 " + bad, bad == 0 ? Ui.Green : Ui.Amber);
+                if (_stopAuto) SetStatus(step, "已取消", Ui.Amber);
+                else SetStatus(step, "完成 " + ok + " / 失败 " + bad, bad == 0 ? Ui.Green : Ui.Amber);
                 LogLine(title + "结束：成功 " + ok + " 台，失败 " + bad + " 台。");
-                if (title == "暂停还原") LogLine("下一步：点第 2 步“重启所选机器”，让关闭保护生效。");
-                if (title == "重启") LogLine("重启命令已提交。等 1–2 分钟后点第 3 步“重新检测”，要看到“保护已关闭”才能安装。");
-                if (title == "恢复还原") LogLine("下一步：点第 6 步“重启生效”，让保护重新开启。");
+                if (title == "暂停还原") LogLine("关闭保护已提交，自动进入下一阶段：重启。");
+                if (title == "重启") LogLine("重启命令已提交，自动进入下一阶段：等待机器重新上线（约 1–2 分钟）。");
+                if (title == "恢复还原") LogLine("恢复还原已提交，自动进入下一阶段：重启生效。");
                 if (title == "重启生效") LogLine("全部完成。学生机已回到全盘保护状态，软件仍在。");
+                _lastOk = ok;
+                _lastBad = bad;
                 _lastDone = title;
-                RefreshStepState();
+                if (_autoPhase < 0) RefreshStepState();
                 CloseBusy();
             };
             _runner.Start(targets);
@@ -921,14 +1128,9 @@ namespace UwfTeacher
             HandleBusyCancelled(title, step);
         }
 
-        private void CheckOnline()
-        {
-            CheckOnline(false);
-        }
-
         /// <summary>
-        /// 检查每台机器当前的 UWF 状态。quiet=true 是“自动检查”（向导打开时跑一次、步骤完成后补一次），
-        /// 不弹提示框、日志只留摘要——老师不需要每次都点“重新检测”才能知道流程走到哪一步。
+        /// 检查每台机器当前的 UWF 状态。quiet=true 是“自动检查”（向导打开时跑一次），
+        /// 不弹提示框、日志只留摘要——阶段 3「等待在线」由 WaitOnlineResult 逐台轮询完成。
         /// </summary>
         private void CheckOnline(bool quiet)
         {
@@ -979,7 +1181,7 @@ namespace UwfTeacher
                             bool volQueued = m.State.FilterCurrent && !m.State.HasProtectedVolume && m.State.HasProtectedVolumeNext;
                             LogLine(volQueued
                                 ? "  ! " + m.Name + " 在线：过滤器开着，但 " + m.State.PendingVolumeText +
-                                  " 的磁盘保护还在排队（当前会话未生效）——先再重启一次让保护真的生效，再走第 1 步"
+                                  " 的磁盘保护还在排队（当前会话未生效）——先再重启一次让保护真的生效"
                                 : "  ! " + m.Name + " 在线，但仍在保护 —— 重启没真正生效，先别安装");
                         }
                     }
@@ -999,16 +1201,18 @@ namespace UwfTeacher
             {
                 SetButtons(true);
                 bool ready = online == targets.Count && guarded == 0;
-                SetStatus(_s3, "在线 " + online + " / " + targets.Count + (guarded > 0 ? " · 未关保护 " + guarded : ""),
+                SetStatus(_s3, guarded > 0 ? "未关保护 " + guarded + " 台"
+                                : (online == targets.Count ? "在线 " + online + " / " + targets.Count
+                                    : "离线 " + (targets.Count - online) + " 台"),
                           ready ? Ui.Green : Ui.Amber);
                 LogLine((quiet ? "自动检查" : "检测") + "结束：在线 " + online + " 台，共 " + targets.Count + " 台" +
                         (guarded > 0 ? "，其中 " + guarded + " 台仍在保护。" : "。"));
                 if (guarded > 0)
                     LogLine("注意：这些机器关闭保护没有生效（还在还原）。此时安装会写进 UWF 缓存，缓存写满后重启会黑屏、进不了桌面。");
                 else if (online == targets.Count)
-                    LogLine("UWF 保护已确认关闭，可以继续第 4 步安装软件了。");
+                    LogLine("UWF 保护已确认关闭，可以开始安装了。");
                 else
-                    LogLine("还没上线的机器：等 1–2 分钟再点一次；仍不在线就检查它是否停在登录界面或网络没通。");
+                    LogLine("还没上线的机器：开始安装时会自动等待并逐台确认。");
                 RefreshStepState();
                 CloseBusy();
             };
@@ -1020,16 +1224,16 @@ namespace UwfTeacher
             if (!quiet && guarded > 0)
             {
                 MessageBox.Show(this,
-                    "有 " + guarded + " 台机器在线，但仍在 UWF 保护状态 —— 说明“关闭保护”还没真正生效（通常是第 2 步的重启没成功，比如有程序阻止了重启）。\r\n\r\n" +
+                    "有 " + guarded + " 台机器在线，但仍在 UWF 保护状态 —— 说明“关闭保护”还没真正生效（通常是重启没成功，比如有程序阻止了重启）。\r\n\r\n" +
                     "现在安装有风险：安装内容会全部写进 UWF 缓存，缓存写满后机器重启就会黑屏、进不了桌面。\r\n\r\n" +
-                    "请先回到第 2 步重启这些机器，等它们真的重启后再点“重新检测”。\r\n\r\n" +
+                    "请先重启这些机器，等它们真的重启后再开始安装。\r\n\r\n" +
                     "另：如果日志里写着“磁盘保护还在排队（当前会话未生效）”，说明过滤器虽然开着、但磁盘保护还没生效——" +
-                    "先点第 2 步【重启所选】让它生效（用重启，不要关机再开机），再继续。",
+                    "先用重启让它生效（用重启，不要关机再开机），再继续。",
                     "UWF 保护还没关闭", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
         }
 
-        /// <summary>向导打开后自动跑一次状态检查，不用老师每回从第 1 步点起。</summary>
+        /// <summary>向导打开后自动跑一次状态检查，阶段 Pill 直接反映每台机器当前进展。</summary>
         private void AutoCheckState()
         {
             if (_runner != null && _runner.Running) return;
@@ -1037,11 +1241,12 @@ namespace UwfTeacher
         }
 
         /// <summary>
-        /// 按每台机器最近一次查到的状态，自动判断流程走到哪一步：
-        /// 已经关过保护的机器不会再让你点第 1、2 步；全部关好了就直接指向第 4 步安装。
+        /// 按每台机器最近一次查到的状态刷新阶段行 Pill（仅空闲时调用，自动流程中由流程自己维护）：
+        /// 已经关过保护的机器，开始安装时会自动跳过对应动作。
         /// </summary>
         private void RefreshStepState()
         {
+            if (_autoPhase >= 0) return;   // 自动流程中：阶段 Pill 由流程自己维护
             List<Machine> targets = Checked();
             if (targets.Count == 0) targets = _candidates;
             int total = targets.Count;
@@ -1060,35 +1265,35 @@ namespace UwfTeacher
                 on++;                                                          // 仍在保护
             }
 
-            // 第 1 步
+            // 阶段 1：关闭保护
             if (off == total)
-                SetStatus(_s1, "已全部关闭保护（不用再点）", Ui.Green);
+                SetStatus(_s1, "保护已全部关闭", Ui.Green);
             else if (off + queued == total && queued > 0)
-                SetStatus(_s1, "已排队关闭 " + queued + " 台，点第 2 步重启生效", Ui.Amber);
+                SetStatus(_s1, "已排队关闭 " + queued + " 台，待重启", Ui.Amber);
             else if (off > 0 || queued > 0)
-                SetStatus(_s1, "已关闭 " + off + " / 排队 " + queued + "，共 " + total + " 台", Ui.Amber);
+                SetStatus(_s1, "已关闭 " + off + " / 排队 " + queued, Ui.Amber);
             else if (unknown == total)
                 SetStatus(_s1, "未检测", Ui.Muted);
             else
-                SetStatus(_s1, "未开始", Ui.Muted);
+                SetStatus(_s1, "等待", Ui.Muted);
 
-            // 第 2 步
+            // 阶段 2：重启
             if (queued > 0)
                 SetStatus(_s2, "需重启生效 " + queued + " 台", Ui.Amber);
             else if (off == total)
-                SetStatus(_s2, "已生效（不用再点）", Ui.Green);
+                SetStatus(_s2, "保护已关闭", Ui.Green);
             else
-                SetStatus(_s2, "待第 1 步", Ui.Muted);
+                SetStatus(_s2, "等待", Ui.Muted);
 
-            // 第 3 步
+            // 阶段 3：等待在线
             if (unknown > 0)
-                SetStatus(_s3, "未确认 " + unknown + " 台（重新检测）", Ui.Amber);
+                SetStatus(_s3, "未确认 " + unknown + " 台", Ui.Amber);
             else if (off == total)
-                SetStatus(_s3, "已确认全部保护已关闭，可直接装", Ui.Green);
+                SetStatus(_s3, "全部在线，保护已关", Ui.Green);
             else
-                SetStatus(_s3, "待第 2 步重启后确认", Ui.Muted);
+                SetStatus(_s3, "等待", Ui.Muted);
 
-            // 第 5 步：只要还有机器没恢复保护，就一直提醒
+            // 阶段 5/6：只要还有机器没恢复保护，就一直提醒
             bool done = _lastDone == "重启生效";
             if (done)
             {
@@ -1102,22 +1307,13 @@ namespace UwfTeacher
                 else if (off > 0)
                     SetStatus(_s5, "当前未还原 " + off + " 台，装完必须恢复", Ui.Amber);
                 else
-                    SetStatus(_s5, "待安装完成", Ui.Muted);
+                    SetStatus(_s5, "等待", Ui.Muted);
 
-                SetStatus(_s6, resumeQueued > 0 ? "待重启生效" : (off > 0 ? "待第 5 步" : "待安装完成"), Ui.Muted);
+                SetStatus(_s6, "等待", Ui.Muted);
             }
 
-            // 当前该做第几步，一句话说清楚
-            string step;
-            if (done) step = "已全部完成：重启后学生机回到全盘保护，装的软件仍在";
-            else if (unknown > 0) step = "第 3 步（先点「重新检测」确认机器状态）";
-            else if (queued > 0) step = "第 2 步（重启所选，让关闭保护生效）";
-            else if (on > 0) step = "第 1 步（关闭 UWF 保护）";
-            else if (off > 0) step = "第 4 步（分发并安装软件）";
-            else step = "第 5 步（恢复还原）";
-
             LogLine("自动判断进度：保护已关闭 " + off + " 台、排队关闭 " + queued + " 台、仍在保护 " + on +
-                    " 台、排队恢复 " + resumeQueued + " 台、未确认 " + unknown + " 台。当前该做" + step + "。");
+                    " 台、排队恢复 " + resumeQueued + " 台、未确认 " + unknown + " 台。");
         }
 
         /// <summary>
@@ -1135,8 +1331,8 @@ namespace UwfTeacher
             if (!st.UwfPresent) return "";      // 本来就没有 UWF，装哪都直接保存
             if (st.InMaintenance) return "";    // 保护已关闭（或维修模式中）
             if (st.FilterCurrent && !st.FilterNext)
-                return "关闭保护已排队但还没重启生效，已跳过安装。请先执行第 2 步重启。";
-            return "仍在 UWF 保护状态（还没关闭保护），已跳过安装。请先执行第 1、2 步并等机器真的重启。";
+                return "关闭保护已排队但还没重启生效，已跳过安装。";
+            return "仍在 UWF 保护状态（还没关闭保护），已跳过安装。";
         }
 
         private void DoInstall()
@@ -1176,14 +1372,7 @@ namespace UwfTeacher
             string deployDir = (_deployDir.Text ?? "").Trim();
             if (deployDir.Length == 0) deployDir = @"C:\Windows\Temp\UWFTeacher\deploy";
 
-            if (!Confirm("分发并安装", (remote ? "学生机路径：" : "安装包：") + file +
-                "\r\n安装包类型：" + pkg.TypeName +
-                (remote ? "" : "\r\n放到学生机：" + deployDir) +
-                "\r\n安装方式：" + (args.Length > 0 ? "静默安装（参数 " + args + "）" : "不加静默参数（可能弹安装界面）") +
-                (interactive ? "，以登录用户身份运行" : "") +
-                (wait ? "，等待安装结束" : "，不等待安装结束") +
-                "\r\n目标：" + targets.Count + " 台\r\n\r\n确定开始？")) return;
-
+            // 风险与参数摘要已在「开始安装」的合并确认里看过，这里直接执行
             SetStatus(_s4, "安装中…", Ui.Accent);
             SetButtons(false);
             BeginProgress(targets.Count, "准备安装 " + Path.GetFileName(file));
@@ -1220,7 +1409,7 @@ namespace UwfTeacher
                 if (pkgSize > 300L * 1024 * 1024 && parallel > 4)
                     LogLine("安装包较大（" + Mb(pkgSize) + "）且同时台数 " + parallel + "，带宽会被分摊；想更快传完可调小到 2–4 台。");
                 else
-                    LogLine("本次同时处理 " + _runner.Parallelism + " 台（可在第 4 步调整「同时台数」，最多 8 台）。");
+                    LogLine("本次同时处理 " + _runner.Parallelism + " 台（「同时台数」可在上方软件来源卡调整，最多 8 台）。");
             }
 
             _runner.Work = delegate(Machine m)
@@ -1391,12 +1580,15 @@ namespace UwfTeacher
             {
                 SetButtons(true);
                 FinishProgress("安装结束：成功 " + ok + " 台，失败 " + bad + " 台");
-                SetStatus(_s4, "完成 " + ok + " / 失败 " + bad, bad == 0 ? Ui.Green : Ui.Amber);
+                if (_stopAuto) SetStatus(_s4, "已取消", Ui.Amber);
+                else SetStatus(_s4, "完成 " + ok + " / 失败 " + bad, bad == 0 ? Ui.Green : Ui.Amber);
                 LogLine("安装结束：成功 " + ok + " 台，失败 " + bad + " 台。");
-                if (bad > 0) LogLine("失败的机器多数是“UWF 保护还没关闭”被主动跳过：回到第 1、2 步重启后再装。");
-                LogLine("下一步：先确认学生机上的安装程序已经结束，再点第 5 步“恢复还原”，最后第 6 步重启生效。");
+                if (bad > 0) LogLine("失败的机器多数是“UWF 保护还没关闭”被主动跳过：处理后再重新点「开始安装」。");
+                else LogLine("安装阶段结束，接下来自动恢复还原并重启生效。");
+                _lastOk = ok;
+                _lastBad = bad;
                 _lastDone = "安装";
-                RefreshStepState();
+                if (_autoPhase < 0) RefreshStepState();
                 CloseBusy();
             };
             _runner.Start(targets);
@@ -1423,12 +1615,7 @@ namespace UwfTeacher
             string targetParent = (_portTarget.Text ?? "").Trim();
             if (targetParent.Length == 0) targetParent = @"C:\Program Files";
 
-            if (!Confirm("部署便携版", (remote ? "学生机目录：" : "本地目录：") + dir +
-                (remote ? "" : "\r\n装到学生机：" + targetParent + "\\<目录名>") +
-                "\r\n快捷启动程序：" + exeRel +
-                (desktop ? "\r\n公共桌面快捷方式：" + linkName : "\r\n（不创建快捷方式）") +
-                "\r\n目标：" + targets.Count + " 台\r\n\r\n确定开始？")) return;
-
+            // 风险与参数摘要已在「开始安装」的合并确认里看过，这里直接执行
             SetStatus(_s4, "部署中…", Ui.Accent);
             SetButtons(false);
             BeginProgress(targets.Count, "准备部署便携版");
@@ -1438,7 +1625,9 @@ namespace UwfTeacher
 
             int ok = 0, bad = 0;
             _runner = new FleetRunner(this);
-            _runner.Parallelism = Math.Min(_settings.Parallel, 8);
+            // 并发与安装包模式一致：向导里的「同时台数」对便携版同样生效（不能悄悄退回全局设置）
+            int parallel = (int)_parallel.Value;
+            _runner.Parallelism = Math.Max(1, Math.Min(parallel, targets.Count));
             _runner.Started = delegate(Machine m)
             {
                 UpdateBusy(-1, -1, "开始部署到 " + m.Name + "…（共 " + targets.Count + " 台）");
@@ -1498,12 +1687,15 @@ namespace UwfTeacher
             {
                 SetButtons(true);
                 FinishProgress("部署结束：成功 " + ok + " 台，失败 " + bad + " 台");
-                SetStatus(_s4, "完成 " + ok + " / 失败 " + bad, bad == 0 ? Ui.Green : Ui.Amber);
+                if (_stopAuto) SetStatus(_s4, "已取消", Ui.Amber);
+                else SetStatus(_s4, "完成 " + ok + " / 失败 " + bad, bad == 0 ? Ui.Green : Ui.Amber);
                 LogLine("便携版部署结束：成功 " + ok + " 台，失败 " + bad + " 台。");
-                if (bad > 0) LogLine("失败的机器多数是“UWF 保护还没关闭”被主动跳过：回到第 1、2 步重启后再部署。");
-                LogLine("下一步：点第 5 步“恢复还原”，然后第 6 步重启生效。");
+                if (bad > 0) LogLine("失败的机器多数是“UWF 保护还没关闭”被主动跳过：处理后再重新点「开始安装」。");
+                else LogLine("部署阶段结束，接下来自动恢复还原并重启生效。");
+                _lastOk = ok;
+                _lastBad = bad;
                 _lastDone = "安装";
-                RefreshStepState();
+                if (_autoPhase < 0) RefreshStepState();
                 CloseBusy();
             };
             _runner.Start(targets);
@@ -1553,13 +1745,7 @@ namespace UwfTeacher
 
         private void SetButtons(bool enabled)
         {
-            StepUi[] all = new StepUi[] { _s1, _s2, _s3, _s4, _s5, _s6 };
-            foreach (StepUi s in all)
-            {
-                if (s == null) continue;
-                if (s.Action != null) s.Action.Enabled = enabled;
-            }
-            if (_installButton != null) _installButton.Enabled = enabled;
+            if (_startButton != null) _startButton.Enabled = enabled;
             if (_list != null) _list.Enabled = enabled;
         }
     }

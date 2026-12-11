@@ -2,12 +2,31 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Reflection;
 using System.Windows.Forms;
 
 namespace UwfTeacher
 {
     public static class Ui
     {
+        /// <summary>
+        /// 递归开启整棵控件树的双缓冲。TableLayoutPanel / FlowLayoutPanel / 透明标签层层叠加再配自绘时，
+        /// 不开缓冲会在拖动窗口、切换主题、滚动表格后留下残影。
+        /// </summary>
+        public static void EnableDoubleBuffer(Control root)
+        {
+            if (root == null) return;
+            PropertyInfo p = typeof(Control).GetProperty("DoubleBuffered",
+                BindingFlags.Instance | BindingFlags.NonPublic);
+            EnableDoubleBufferTree(root, p);
+        }
+
+        private static void EnableDoubleBufferTree(Control c, PropertyInfo p)
+        {
+            try { if (p != null) p.SetValue(c, true, null); } catch { }
+            foreach (Control child in c.Controls) EnableDoubleBufferTree(child, p);
+        }
+
         // ---------------- 色彩系统（Ant Design 品牌色 + 冷灰，亮/暗双主题） ----------------
         // 运行期可切换：调用 SetTheme(bool)。静态属性保证各处读到的是当前主题色。
         // 色值参考 Ant Design 色彩算法 + Linear/Vercel 暗色设计 token。
@@ -67,6 +86,7 @@ namespace UwfTeacher
             SetPalette(dark);
             foreach (Form f in Application.OpenForms)
             {
+                EnableDoubleBuffer(f);
                 RemapColors(f);
                 f.Invalidate(true);
             }
@@ -78,6 +98,7 @@ namespace UwfTeacher
             SetPalette(dark);
             if (root != null)
             {
+                EnableDoubleBuffer(root);
                 RemapColors(root);
                 root.Invalidate(true);
             }
@@ -236,70 +257,7 @@ namespace UwfTeacher
             if (map.TryGetValue(s.SelectionForeColor, out v)) s.SelectionForeColor = v;
         }
 
-        // ---------------- 校园小草装饰（青春元素） ----------------
-
-        /// <summary>一簇小草 + 一朵小花。</summary>
-        public static void DrawGrassTuft(Graphics g, float x, float baselineY, float scale, Color leaf, Color flower)
-        {
-            SmoothingMode old = g.SmoothingMode;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            using (Pen leafPen = new Pen(leaf, Math.Max(1.3f, 2.1f * scale)))
-            {
-                leafPen.StartCap = LineCap.Round;
-                leafPen.EndCap = LineCap.Round;
-                float[][] blades = new float[][]
-                {
-                    new float[] { -17f, -11f, -25f },
-                    new float[] { -8f, -2f, -33f },
-                    new float[] { 2f, 7f, -36f },
-                    new float[] { 11f, 15f, -30f },
-                    new float[] { 19f, 23f, -22f },
-                };
-                foreach (float[] b in blades)
-                {
-                    g.DrawCurve(leafPen, new PointF[]
-                    {
-                        new PointF(x + b[0] * scale, baselineY),
-                        new PointF(x + (b[0] + b[1]) * 0.5f * scale, baselineY + b[2] * 0.55f * scale),
-                        new PointF(x + b[1] * scale, baselineY + b[2] * scale),
-                    });
-                }
-            }
-            float fx = x + 24f * scale;
-            float fy = baselineY - 29f * scale;
-            if (flower != Color.Empty)
-            {
-                using (SolidBrush petal = new SolidBrush(flower))
-                {
-                    for (int i = 0; i < 5; i++)
-                    {
-                        double a = i * Math.PI * 2.0 / 5.0 - Math.PI / 2.0;
-                        float px = fx + (float)Math.Cos(a) * 5.6f * scale;
-                        float py = fy + (float)Math.Sin(a) * 5.6f * scale;
-                        g.FillEllipse(petal, px - 3.6f * scale, py - 3.6f * scale, 7.2f * scale, 7.2f * scale);
-                    }
-                }
-                using (SolidBrush core = new SolidBrush(Color.FromArgb(255, 214, 112)))
-                {
-                    g.FillEllipse(core, fx - 3.2f * scale, fy - 3.2f * scale, 6.4f * scale, 6.4f * scale);
-                }
-            }
-            g.SmoothingMode = old;
-        }
-
-        /// <summary>一条小草带（页面留白处的青春装饰）。</summary>
-        public static void DrawGrassStrip(Graphics g, Rectangle area)
-        {
-            Color leaf = Dark ? C(56, 118, 84) : C(156, 208, 148);
-            Color flower = Dark ? C(100, 130, 230) : Color.FromArgb(255, 190, 210);
-            float step = 118f;
-            int n = Math.Max(1, (int)(area.Width / step));
-            for (int i = 0; i <= n; i++)
-            {
-                float scale = 0.82f + (i % 3) * 0.2f;
-                DrawGrassTuft(g, area.X + 26 + i * step, area.Bottom - 4, scale, leaf, (i % 2 == 0) ? flower : Color.Empty);
-            }
-        }
+        // ---------------- 小草装饰已按「简洁风」整体移除 ----------------
 
         // ---------------- 间距（Ant Design 8pt 网格） ----------------
         public const int SpXs = 4;
@@ -1074,7 +1032,7 @@ namespace UwfTeacher
         }
     }
 
-    /// <summary>透明的小草装饰带，放在侧边栏/页面留白处。</summary>
+    /// <summary>透明的小草装饰带：简洁风重做后已废弃，类保留仅为兼容旧的引用。</summary>
     public class GrassStrip : Control
     {
         public GrassStrip()
@@ -1087,7 +1045,7 @@ namespace UwfTeacher
 
         protected override void OnPaint(PaintEventArgs e)
         {
-            Ui.DrawGrassStrip(e.Graphics, ClientRectangle);
+            // 简洁风：不再绘制任何装饰
         }
     }
 
@@ -1328,7 +1286,7 @@ namespace UwfTeacher
             Graphics g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             Rectangle r = new Rectangle(0, 0, Width - 1, Height - 1);
-            Ui.DrawShadow(g, r, Radius, 3);
+            // 简洁风：卡片不再画阴影，只留 1px 边框 + 圆角
             using (GraphicsPath path = Ui.RoundRect(r, Radius))
             {
                 using (SolidBrush b = new SolidBrush(RealFill)) g.FillPath(b, path);
@@ -1390,8 +1348,7 @@ namespace UwfTeacher
             Rectangle r = new Rectangle(0, 0, Width - 1, Height - 1);
             bool plain = Tint == Color.White;
 
-            Ui.DrawShadow(g, r, Ui.RadiusCard, 5);
-
+            // 简洁风：去掉阴影，扁平卡片
             using (GraphicsPath path = Ui.RoundRect(r, Ui.RadiusCard))
             {
                 using (SolidBrush b = new SolidBrush(plain ? Ui.CardBg : Ui.Map(Tint))) g.FillPath(b, path);
@@ -1449,8 +1406,7 @@ namespace UwfTeacher
             g.SmoothingMode = SmoothingMode.AntiAlias;
             Rectangle r = new Rectangle(0, 0, Width - 1, Height - 1);
 
-            Ui.DrawShadow(g, r, Ui.RadiusCard, 4);
-
+            // 简洁风：去掉阴影，扁平统计卡
             using (GraphicsPath path = Ui.RoundRect(r, Ui.RadiusCard))
             {
                 using (SolidBrush b = new SolidBrush(Tint == Color.White ? Ui.CardBg : Ui.Map(Tint))) g.FillPath(b, path);

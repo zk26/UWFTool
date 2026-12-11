@@ -25,11 +25,11 @@ namespace UwfTeacher
             MinimizeBox = false;
             MaximizeBox = false;
             ShowInTaskbar = false;
-            ClientSize = new Size(540, 268);
+            ClientSize = new Size(540, 272);
             BackColor = Ui.CardBg;
 
             Label title = Ui.L("切换缓存生效类型", Ui.F12B, Ui.TextColor);
-            title.Location = new Point(20, 14);
+            title.Location = new Point(20, 12);
             Controls.Add(title);
 
             Label cur = Ui.Wrap("当前生效：" + (activeType == 0 ? "内存（RAM）" : "磁盘（DISK）") +
@@ -39,15 +39,15 @@ namespace UwfTeacher
             Controls.Add(cur);
 
             _ram = new RadioButton();
-            _ram.Font = Ui.F9;
+            _ram.Font = Ui.F10;
             _ram.AutoSize = true;
             _ram.Text = "内存（RAM）—— 上限 " + ramSize + " MB · 警告 " + ramWarn + " · 严重 " + ramCrit;
-            _ram.Location = new Point(24, 84);
+            _ram.Location = new Point(24, 78);
             _ram.Checked = activeType != 0;
             Controls.Add(_ram);
 
             _disk = new RadioButton();
-            _disk.Font = Ui.F9;
+            _disk.Font = Ui.F10;
             _disk.AutoSize = true;
             _disk.Text = "磁盘（DISK）—— 上限 " + diskSize + " MB · 警告 " + diskWarn + " · 严重 " + diskCrit;
             _disk.Location = new Point(24, 116);
@@ -59,13 +59,13 @@ namespace UwfTeacher
                 "② 切换用的是该类型当前配置的值；③ 从内存切到磁盘前，系统要求先『关闭保护』并重启；" +
                 "④ 切换完成后，记得回『本机状态』重新『启用保护』。", Ui.F85, Ui.Muted);
             note.Location = new Point(20, 150);
-            note.Size = new Size(500, 56);
+            note.Size = new Size(500, 52);
             Controls.Add(note);
 
             Button ok = Ui.B("切换到所选类型", true);
-            ok.Location = new Point(278, 218);
+            ok.Location = new Point(278, 220);
             ok.Width = 150;
-            ok.Height = 34;
+            ok.Height = 36;
             ok.Click += delegate
             {
                 if (!_ram.Checked && !_disk.Checked)
@@ -80,9 +80,9 @@ namespace UwfTeacher
             Controls.Add(ok);
 
             Button cancel = Ui.B("取消");
-            cancel.Location = new Point(436, 218);
+            cancel.Location = new Point(436, 220);
             cancel.Width = 84;
-            cancel.Height = 34;
+            cancel.Height = 36;
             cancel.DialogResult = DialogResult.Cancel;
             Controls.Add(cancel);
             CancelButton = cancel;

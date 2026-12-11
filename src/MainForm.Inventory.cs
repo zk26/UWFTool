@@ -16,6 +16,7 @@ namespace UwfTeacher
         private TextBox _invPass;
         private NumericUpDown _invParallel;
         private Label _invCount;
+        private ToolTip _invTip;
 
         private Panel BuildInventoryPage()
         {
@@ -25,134 +26,67 @@ namespace UwfTeacher
 
             TableLayoutPanel grid = new TableLayoutPanel();
             grid.Dock = DockStyle.Fill;
-            grid.ColumnCount = 2;
-            grid.RowCount = 1;
+            grid.ColumnCount = 1;
+            grid.RowCount = 3;
             grid.BackColor = Ui.Bg;
             grid.Padding = new Padding(Ui.PagePad, 16, Ui.PagePad, 16);
-            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 58f));
-            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42f));
+            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 88));
+            grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 0));
+            grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
             page.Controls.Add(grid);
 
-            // 左：机器列表
-            RoundedPanel left = new RoundedPanel();
-            left.Dock = DockStyle.Fill;
-            left.Margin = new Padding(0, 0, 14, 0);
-            grid.Controls.Add(left, 0, 0);
+            _invTip = new ToolTip();
 
-            Label lt = Ui.L("机器清单", Ui.F10B, Ui.TextColor);
-            lt.Location = new Point(20, 14);
-            left.Controls.Add(lt);
+            // ---- 账号设置：弹出输入区，默认收起，点动作栏「账号设置」展开
+            RoundedPanel credHost = new RoundedPanel();
+            credHost.Dock = DockStyle.Fill;
+            credHost.Margin = new Padding(0, 8, 0, 0);
+            credHost.Visible = false;
 
-            _invCount = Ui.L("", Ui.F85, Ui.Muted);
-            _invCount.Location = new Point(104, 19);
-            left.Controls.Add(_invCount);
-
-            _invList = new ListView();
-            Ui.StyleList(_invList);
-            _invList.View = View.Details;
-            _invList.MultiSelect = true;
-            _invList.GridLines = false;
-            _invList.Location = new Point(20, 46);
-            _invList.Size = new Size(left.Width - 40, left.Height - 166);
-            _invList.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom;
-            _invList.Columns.Add("计算机名 / IP", 180);
-            _invList.Columns.Add("分组", 100);
-            _invList.Columns.Add("备注", 200);
-            _invList.ClientSizeChanged += delegate { FitMachineColumns(); };
-            _invList.DoubleClick += delegate { EditSelectedMachine(); };
-            left.Controls.Add(_invList);
-
-            // 固定 2 行 × 4 列：窗口变窄时只缩按钮、不换行，避免第三行被底部裁掉
-            TableLayoutPanel ops = new TableLayoutPanel();
-            ops.ColumnCount = 4;
-            ops.RowCount = 2;
-            ops.Location = new Point(20, left.Height - 108);
-            ops.Size = new Size(left.Width - 40, 92);
-            ops.Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom;
-            ops.BackColor = Ui.CardBg;
-            for (int c = 0; c < 4; c++) ops.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25f));
-            ops.RowStyles.Add(new RowStyle(SizeType.Percent, 50f));
-            ops.RowStyles.Add(new RowStyle(SizeType.Percent, 50f));
-
-            Button add = Ui.B("手动添加…", true);
-            add.Click += delegate { AddMachines(); };
-            Button addRange = Ui.B("按编号添加…");
-            addRange.Click += delegate { AddMachineRange(); };
-            Button import = Ui.B("从文件导入");
-            import.Click += delegate { ImportMachines(); };
-            Button scan = Ui.B("扫描网段");
-            scan.Click += delegate { ScanSubnet(); };
-            Button del = Ui.Danger("删除所选");
-            del.Click += delegate { DeleteSelectedMachines(); };
-            Button clear = Ui.Danger("清空清单");
-            clear.Click += delegate
-            {
-                if (_fleet.Count == 0) return;
-                if (!Confirm("清空机器清单", "将从清单中移除全部 " + _fleet.Count + " 台计算机（不会影响机器本身）。\r\n\r\n确定继续？")) return;
-                _fleet.Clear();
-                AfterFleetChanged();
-            };
-            Button exportList = Ui.B("导出清单");
-            exportList.Click += delegate { ExportMachines(); };
-            Button check = Ui.B("连接体检");
-            check.Click += delegate { DiagnoseChecked(); };
-
-            Button[] opButtons = { add, addRange, import, scan, del, clear, exportList, check };
-            for (int i = 0; i < opButtons.Length; i++)
-            {
-                opButtons[i].Dock = DockStyle.Fill;
-                opButtons[i].Margin = new Padding(0, 0, 8, 8);
-                ops.Controls.Add(opButtons[i], i % 4, i / 4);
-            }
-            left.Controls.Add(ops);
-
-            // 右：账号与准备（紧凑双卡，不需要滚动）
-            FlowLayoutPanel right = Ui.Stack();
-            right.Padding = new Padding(0, 0, 0, 0);
-            right.AutoScroll = false;
-            grid.Controls.Add(right, 1, 0);
-
-            Card cred = new Card("连接账号", 226);
-            Label cl = Ui.Wrap("所有学生机用同一个管理员账号连接。工作组填「计算机名\\管理员」，域环境填「域\\账号」。", Ui.F85, Ui.Muted);
-            cl.Location = new Point(0, 0);
-            cl.Size = new Size(380, 34);
-            cred.Body.Controls.Add(cl);
+            FlowLayoutPanel credRow = new FlowLayoutPanel();
+            credRow.Dock = DockStyle.Fill;
+            credRow.FlowDirection = FlowDirection.LeftToRight;
+            credRow.WrapContents = false;
+            credRow.BackColor = Ui.CardBg;
+            credRow.Padding = new Padding(16, 0, 16, 0);
+            credHost.Controls.Add(credRow);
 
             Label ul = Ui.L("用户名", Ui.F85, Ui.Muted);
-            ul.Location = new Point(0, 40);
-            cred.Body.Controls.Add(ul);
+            ul.Margin = new Padding(0, 24, 8, 0);
+            credRow.Controls.Add(ul);
             _invUser = new TextBox();
             Ui.StyleInput(_invUser);
-            _invUser.Location = new Point(0, 60);
-            _invUser.Width = 196;
-            cred.Body.Controls.Add(_invUser);
+            _invUser.Width = 150;
+            _invUser.Margin = new Padding(0, 19, 18, 0);
+            credRow.Controls.Add(_invUser);
 
             Label pl = Ui.L("密码", Ui.F85, Ui.Muted);
-            pl.Location = new Point(212, 40);
-            cred.Body.Controls.Add(pl);
+            pl.Margin = new Padding(0, 24, 8, 0);
+            credRow.Controls.Add(pl);
             _invPass = new TextBox();
             Ui.StyleInput(_invPass);
             _invPass.UseSystemPasswordChar = true;
-            _invPass.Location = new Point(212, 60);
-            _invPass.Width = 148;
-            cred.Body.Controls.Add(_invPass);
+            _invPass.Width = 140;
+            _invPass.Margin = new Padding(0, 19, 18, 0);
+            credRow.Controls.Add(_invPass);
 
-            Label nl = Ui.L("同时连接的机器数", Ui.F85, Ui.Muted);
-            nl.Location = new Point(0, 98);
-            cred.Body.Controls.Add(nl);
+            Label nl = Ui.L("并发数", Ui.F85, Ui.Muted);
+            nl.Margin = new Padding(0, 24, 8, 0);
+            credRow.Controls.Add(nl);
             _invParallel = new NumericUpDown();
             _invParallel.Minimum = 1;
             _invParallel.Maximum = 32;
             _invParallel.Value = 12;
             _invParallel.Font = Ui.F9;
-            _invParallel.Location = new Point(0, 118);
-            _invParallel.Width = 80;
-            cred.Body.Controls.Add(_invParallel);
+            _invParallel.Width = 64;
+            _invParallel.Margin = new Padding(0, 19, 18, 0);
+            credRow.Controls.Add(_invParallel);
 
-            Button save = Ui.B("保存账号设置", true);
-            save.Location = new Point(100, 114);
-            save.Width = 124;
-            save.Height = 30;
+            Button save = Ui.B("保存账号", true);
+            save.Width = 92;
+            save.Height = 32;
+            save.Margin = new Padding(0, 16, 18, 0);
             save.Click += delegate
             {
                 _settings.User = (_invUser.Text ?? "").Trim();
@@ -169,29 +103,152 @@ namespace UwfTeacher
                 MessageBox.Show(this, "已保存。\r\n\r\n密码使用 Windows 的 DPAPI 加密，只有当前 Windows 账号能解密。", "完成",
                                 MessageBoxButtons.OK, MessageBoxIcon.Information);
             };
-            cred.Body.Controls.Add(save);
-            right.Controls.Add(cred);
+            credRow.Controls.Add(save);
 
-            Card prep = new Card("学生机连接说明", 196);
-            Label prepText = Ui.Wrap(
-                "每台学生机可以单独填写 IP、管理员账号和密码。\r\n未单独设置时，远程连接使用上方的默认账号。",
-                Ui.F9, Ui.Muted);
-            prepText.Location = new Point(0, 0);
-            prepText.Size = new Size(380, 70);
-            prep.Body.Controls.Add(prepText);
+            Label credTip = Ui.L("全部机器共用；密码 DPAPI 加密、仅本机可解", Ui.F85, Ui.MutedLight);
+            credTip.Margin = new Padding(0, 24, 0, 0);
+            credRow.Controls.Add(credTip);
 
-            Button diagAll = Ui.B("全部连接体检");
-            diagAll.Location = new Point(0, 78);
-            diagAll.Width = 142;
+            _invTip.SetToolTip(_invUser, "工作组填「计算机名\\管理员」，域环境填「域\\账号」");
+            _invTip.SetToolTip(_invParallel, "同时连接的机器数上限（1–32）");
+            _invTip.SetToolTip(save, "清单与账号保存在：" + Paths.DataDir + "（换教师机复制整个文件夹）");
+            grid.Controls.Add(credHost, 0, 1);
+
+            // ---- 动作栏（两行）：第一行状态摘要 + 添加/账号/危险操作，第二行体检与导出
+            Panel barHost = new Panel();
+            barHost.Dock = DockStyle.Fill;
+            barHost.BackColor = Ui.Bg;
+            barHost.Margin = new Padding(0, 0, 0, 8);
+
+            FlowLayoutPanel bar2 = new FlowLayoutPanel();
+            bar2.Dock = DockStyle.Top;
+            bar2.Height = 32;
+            bar2.FlowDirection = FlowDirection.LeftToRight;
+            bar2.WrapContents = false;
+            bar2.BackColor = Ui.Bg;
+
+            Label hint = Ui.L("双击行可编辑分组与备注", Ui.F85, Ui.Muted);
+            hint.Margin = new Padding(0, 10, 24, 0);
+            bar2.Controls.Add(hint);
+
+            Button check = Ui.B("连接体检");
+            check.Width = 76;
+            check.Height = 32;
+            check.Margin = new Padding(0, 0, 10, 0);
+            check.Click += delegate { DiagnoseChecked(); };
+            bar2.Controls.Add(check);
+
+            Button diagAll = Ui.B("全部体检");
+            diagAll.Width = 76;
             diagAll.Height = 32;
+            diagAll.Margin = new Padding(0, 0, 10, 0);
             diagAll.Click += delegate { DiagnoseMachines(new List<Machine>(_fleet)); };
-            prep.Body.Controls.Add(diagAll);
-            right.Controls.Add(prep);
+            bar2.Controls.Add(diagAll);
 
-            Label saveAt = Ui.Wrap("清单与账号保存在：\r\n" + Paths.DataDir + "（换教师机复制该文件夹）", Ui.F85, Ui.MutedLight);
-            saveAt.Location = new Point(0, 0);
-            saveAt.Size = new Size(500, 34);
-            right.Controls.Add(saveAt);
+            Button exportList = Ui.B("导出清单");
+            exportList.Width = 76;
+            exportList.Height = 32;
+            exportList.Click += delegate { ExportMachines(); };
+            bar2.Controls.Add(exportList);
+
+            FlowLayoutPanel bar1 = new FlowLayoutPanel();
+            bar1.Dock = DockStyle.Top;
+            bar1.Height = 48;
+            bar1.FlowDirection = FlowDirection.LeftToRight;
+            bar1.WrapContents = false;
+            bar1.BackColor = Ui.Bg;
+
+            _invCount = Ui.L("已配置 0 台", Ui.F12B, Ui.TextColor);
+            _invCount.Margin = new Padding(0, 12, 24, 0);
+            bar1.Controls.Add(_invCount);
+
+            Button add = Ui.B("手动添加…", true);
+            add.Width = 92;
+            add.Height = 36;
+            add.Margin = new Padding(0, 6, 10, 0);
+            add.Click += delegate { AddMachines(); };
+            bar1.Controls.Add(add);
+
+            Button addRange = Ui.B("按编号添加");
+            addRange.Width = 84;
+            addRange.Height = 32;
+            addRange.Margin = new Padding(0, 8, 10, 0);
+            addRange.Click += delegate { AddMachineRange(); };
+            bar1.Controls.Add(addRange);
+
+            Button import = Ui.B("从文件导入");
+            import.Width = 84;
+            import.Height = 32;
+            import.Margin = new Padding(0, 8, 10, 0);
+            import.Click += delegate { ImportMachines(); };
+            bar1.Controls.Add(import);
+
+            Button scan = Ui.B("扫描网段");
+            scan.Width = 76;
+            scan.Height = 32;
+            scan.Margin = new Padding(0, 8, 10, 0);
+            scan.Click += delegate { ScanSubnet(); };
+            bar1.Controls.Add(scan);
+
+            Button acct = Ui.B("账号设置");
+            acct.Width = 76;
+            acct.Height = 32;
+            acct.Margin = new Padding(0, 8, 24, 0);
+            acct.Click += delegate
+            {
+                bool show = !credHost.Visible;
+                credHost.Visible = show;
+                grid.RowStyles[1].Height = show ? 64f : 0f;
+                acct.Text = show ? "收起设置" : "账号设置";
+            };
+            bar1.Controls.Add(acct);
+
+            Button del = Ui.Danger("删除所选");
+            del.Width = 76;
+            del.Height = 32;
+            del.Margin = new Padding(0, 8, 10, 0);
+            del.Click += delegate { DeleteSelectedMachines(); };
+            bar1.Controls.Add(del);
+
+            Button clear = Ui.Danger("清空清单");
+            clear.Width = 76;
+            clear.Height = 32;
+            clear.Margin = new Padding(0, 8, 0, 0);
+            clear.Click += delegate
+            {
+                if (_fleet.Count == 0) return;
+                if (!Confirm("清空机器清单", "将从清单中移除全部 " + _fleet.Count + " 台计算机（不会影响机器本身）。\r\n\r\n确定继续？")) return;
+                _fleet.Clear();
+                AfterFleetChanged();
+            };
+            bar1.Controls.Add(clear);
+
+            barHost.Controls.Add(bar2);
+            barHost.Controls.Add(bar1);
+            grid.Controls.Add(barHost, 0, 0);
+
+            // ---- 机器表：主体占满
+            Card listCard = new Card("机器清单", 100);
+            listCard.Dock = DockStyle.Fill;
+            listCard.Margin = new Padding(0, 8, 0, 0);
+
+            _invList = new ListView();
+            Ui.StyleList(_invList);
+            _invList.View = View.Details;
+            _invList.MultiSelect = true;
+            _invList.GridLines = false;
+            _invList.Dock = DockStyle.Fill;
+            _invList.Columns.Add("计算机名 / IP", 190);
+            _invList.Columns.Add("分组", 110);
+            _invList.Columns.Add("备注", 200);
+            _invList.ClientSizeChanged += delegate { FitMachineColumns(); };
+            _invList.DoubleClick += delegate { EditSelectedMachine(); };
+            ImageList rowPad = new ImageList();
+            rowPad.ImageSize = new Size(1, 26);
+            rowPad.Images.Add(new Bitmap(1, 26));
+            _invList.SmallImageList = rowPad;
+            listCard.Body.Controls.Add(_invList);
+            grid.Controls.Add(listCard, 0, 2);
 
             return page;
         }
@@ -240,7 +297,7 @@ namespace UwfTeacher
                 "母盘放行检查", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button1);
             if (r2 == DialogResult.Yes)
             {
-                SelectPage(3);
+                SelectPage(2);
                 return false;
             }
             Log.Warn("母盘放行检查未通过，用户选择继续：" + Ui.Short(v.Detail, 200));
@@ -271,11 +328,12 @@ namespace UwfTeacher
                 it.SubItems.Add(m.Group);
                 it.SubItems.Add(m.Note);
                 it.Tag = m;
+                it.ImageIndex = 0;
                 _invList.Items.Add(it);
             }
             _invList.EndUpdate();
             FitMachineColumns();
-            _invCount.Text = "共 " + _fleet.Count + " 台";
+            _invCount.Text = "已配置 " + _fleet.Count + " 台";
             // 只在输入框为空时回填：切页刷新不能把老师刚输入、还没点“保存账号设置”的账号冲掉
             if ((_invUser.Text ?? "").Trim().Length == 0) _invUser.Text = _settings.User;
             if ((_invPass.Text ?? "").Length == 0) _invPass.Text = _settings.Password;
@@ -654,9 +712,9 @@ namespace UwfTeacher
                 resolve.Location = new Point(16, 76);
                 f.Controls.Add(resolve);
 
-                Label hint = Ui.Wrap("扫描会先 ping，再探 445 / 135 端口，最后用 ARP 兜底：禁 ping 的机器也能被发现。加入清单后点「刷新全部」确认哪些装了 UWF。", Ui.F85, Ui.Muted);
+                Label hint = Ui.Wrap("先 ping，再探 445 / 135 端口，最后用 ARP 兜底：禁 ping 的机器也能被发现。", Ui.F85, Ui.Muted);
                 hint.Location = new Point(16, 104);
-                hint.Size = new Size(420, 44);
+                hint.Size = new Size(420, 20);
                 f.Controls.Add(hint);
 
                 ProgressBar bar = new ProgressBar();

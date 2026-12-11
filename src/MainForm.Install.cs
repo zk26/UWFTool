@@ -13,6 +13,10 @@ namespace UwfTeacher
         private Card _bannerCard;
         private Label _bannerTitle;
         private Label _bannerText;
+        private TextBox _installerPath;
+        private Label _cmdPreview;
+        private Label _installStatus;
+        private Button _btnInstall;
         private TextBox _p2Folder;
         private TextBox _p2Commit;
         private Label _p2FolderHint;
@@ -26,25 +30,76 @@ namespace UwfTeacher
             FlowLayoutPanel stack = Ui.Stack();
             page.Controls.Add(stack);
 
-            _bannerCard = new Card("", 98, Ui.Accent);
-            _bannerTitle = Ui.L("", Ui.F10B, Ui.TextColor);
-            _bannerTitle.Location = new Point(0, 2);
+            // ---------------- 动作栏：左 = 保护状态摘要，右 = 主按钮「开始安装」 ----------------
+            _bannerCard = new Card("", 76, Ui.Accent);
+            _bannerTitle = Ui.L("", Ui.F12B, Ui.TextColor);
+            _bannerTitle.Location = new Point(0, 0);
             _bannerCard.Body.Controls.Add(_bannerTitle);
-            _bannerText = Ui.Wrap("", Ui.F9, Ui.Muted);
-            _bannerText.Location = new Point(0, 28);
-            _bannerText.Size = new Size(900, 46);
+            _bannerText = Ui.Wrap("", Ui.F85, Ui.Muted);
+            _bannerText.Location = new Point(0, 26);
+            _bannerText.Size = new Size(760, 16);
             _bannerCard.Body.Controls.Add(_bannerText);
+
+            _btnInstall = Ui.B("开始安装", true);
+            _btnInstall.Width = 190;
+            _btnInstall.Height = 40;
+            _btnInstall.Location = new Point(_bannerCard.Body.Width - 194, 1);
+            _btnInstall.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            _btnInstall.Click += delegate
+            {
+                string p = (_installerPath.Text ?? "").Trim();
+                if (p.Length == 0) DoRunInstaller(); else RunInstallerFile(p);
+            };
+            _bannerCard.Body.Controls.Add(_btnInstall);
             stack.Controls.Add(_bannerCard);
 
-            Card wizard = new Card("安装向导：让软件不被还原（推荐）", 380);
+            // ---------------- 安装包：选包 → 显示将要执行的命令 → 一键执行 ----------------
+            Card installer = new Card("安装包", 148);
+            _installerPath = new TextBox();
+            Ui.StyleInput(_installerPath);
+            _installerPath.Location = new Point(0, 2);
+            _installerPath.Width = 640;
+            _installerPath.TextChanged += delegate { UpdateInstallerPreview(); };
+            installer.Body.Controls.Add(_installerPath);
+
+            Button browseExe = Ui.B("浏览…");
+            browseExe.Width = 84;
+            browseExe.Height = 32;
+            browseExe.Location = new Point(648, 1);
+            browseExe.Click += delegate
+            {
+                OpenFileDialog dlg = new OpenFileDialog();
+                dlg.Title = "选择要安装的程序";
+                dlg.Filter = "安装程序|*.exe;*.msi;*.bat;*.cmd|所有文件|*.*";
+                if (dlg.ShowDialog(this) == DialogResult.OK)
+                {
+                    _installerPath.Text = dlg.FileName;
+                    RunInstallerFile(dlg.FileName);
+                }
+            };
+            installer.Body.Controls.Add(browseExe);
+
+            _cmdPreview = Ui.L("", Ui.Mono, Ui.Muted);
+            _cmdPreview.Location = new Point(0, 40);
+            installer.Body.Controls.Add(_cmdPreview);
+
+            _installStatus = Ui.Wrap("", Ui.F85, Ui.Muted);
+            _installStatus.Location = new Point(0, 64);
+            _installStatus.Size = new Size(900, 16);
+            installer.Body.Controls.Add(_installStatus);
+            UpdateInstallerPreview();
+            stack.Controls.Add(installer);
+
+            // ---------------- 安装四步 ----------------
+            Card wizard = new Card("安装四步", 350);
             _steps = new StepRow[4];
-            string[] titles = { "关闭保护（暂停还原）", "重启计算机", "安装软件", "恢复保护" };
+            string[] titles = { "关闭保护", "重启计算机", "安装软件", "恢复保护" };
             string[] descs =
             {
-                "排队“关闭 UWF 保护”，下次重启后系统暂时不再还原，改动会直接写入硬盘。",
-                "重启后本页会显示『保护已关闭』，此时系统不再还原，安装的软件才会留下。",
-                "运行安装包，按平时的方式安装到 C 盘即可，安装过程不会被拦截。",
-                "重新开启还原并重启。刚装的软件保留，学生之后的改动仍然会被还原。"
+                "排队暂停还原，重启后改动直接写盘。",
+                "重启后这里会显示『保护已关闭』。",
+                "选好安装包，按平时方式装到 C 盘。",
+                "装完恢复还原并重启，装的软件保留。"
             };
             string[] buttons = { "关闭保护", "立即重启", "运行安装程序…", "恢复保护并重启" };
 
@@ -54,12 +109,13 @@ namespace UwfTeacher
             stepHost.RowCount = 4;
             stepHost.BackColor = Ui.CardBg;
             stepHost.Margin = new Padding(0);
-            for (int i = 0; i < 4; i++) stepHost.RowStyles.Add(new RowStyle(SizeType.Absolute, 86));
+            for (int i = 0; i < 4; i++) stepHost.RowStyles.Add(new RowStyle(SizeType.Absolute, 72));
             wizard.Body.Controls.Add(stepHost);
 
             for (int i = 0; i < 4; i++)
             {
                 StepRow row = new StepRow(i + 1, titles[i], descs[i], buttons[i]);
+                row.Height = 64;
                 row.Dock = DockStyle.Fill;
                 row.Margin = new Padding(0, 0, 0, 8);
                 stepHost.Controls.Add(row, 0, i);
@@ -75,24 +131,24 @@ namespace UwfTeacher
             _steps[3].Action.Click += delegate { DoResumeProtection(); };
             stack.Controls.Add(wizard);
 
-            Card folder = new Card("方式二：把某个目录设为『永久保存区』", 196);
-            Label fl = Ui.Wrap("把目录加入排除列表后，写进这个目录的文件不会被还原。适合：学生作业、教学资源、绿色软件、" +
-                               "软件的配置 / 题库 / 词库目录。添加后需要重启一次生效。", Ui.F9, Ui.Muted);
+            // ---------------- 永久保存目录 ----------------
+            Card folder = new Card("永久保存目录", 144);
+            Label fl = Ui.Wrap("加入排除列表后，目录里的写入不会被还原（重启一次生效）。适合作业、教学资源、绿色软件。", Ui.F85, Ui.Muted);
             fl.Location = new Point(0, 0);
-            fl.Size = new Size(1000, 40);
+            fl.Size = new Size(900, 16);
             folder.Body.Controls.Add(fl);
 
             _p2Folder = new TextBox();
             Ui.StyleInput(_p2Folder);
-            _p2Folder.Location = new Point(0, 50);
+            _p2Folder.Location = new Point(0, 24);
             _p2Folder.Width = 560;
             _p2Folder.Text = @"D:\作业";
             folder.Body.Controls.Add(_p2Folder);
 
             Button browse = Ui.B("浏览…");
-            browse.Location = new Point(568, 48);
-            browse.Width = 76;
-            browse.Height = 28;
+            browse.Width = 84;
+            browse.Height = 32;
+            browse.Location = new Point(568, 23);
             browse.Click += delegate
             {
                 FolderBrowserDialog dlg = new FolderBrowserDialog();
@@ -102,9 +158,9 @@ namespace UwfTeacher
             folder.Body.Controls.Add(browse);
 
             Button addEx = Ui.B("加入排除列表", true);
-            addEx.Location = new Point(652, 47);
-            addEx.Width = 124;
-            addEx.Height = 30;
+            addEx.Width = 140;
+            addEx.Height = 32;
+            addEx.Location = new Point(660, 23);
             addEx.Click += delegate
             {
                 string path = (_p2Folder.Text ?? "").Trim();
@@ -120,30 +176,30 @@ namespace UwfTeacher
             folder.Body.Controls.Add(addEx);
 
             _p2FolderHint = Ui.Wrap("", Ui.F85, Ui.Muted);
-            _p2FolderHint.Location = new Point(0, 92);
-            _p2FolderHint.Size = new Size(1000, 60);
+            _p2FolderHint.Location = new Point(0, 62);
+            _p2FolderHint.Size = new Size(900, 16);
             folder.Body.Controls.Add(_p2FolderHint);
             stack.Controls.Add(folder);
 
-            Card commit = new Card("方式三：把本次已经产生的改动立刻写盘", 258);
-            Label cl = Ui.Wrap("适合只改了一点点东西（一个配置文件、一个注册表项）的情况。注意：只提交『已经存在』的改动，" +
-                               "提交之后新产生的写入仍然会被还原；安装大型软件请用上面的第 1–4 步（关闭保护 → 装 → 恢复保护）。", Ui.F9, Ui.Muted);
+            // ---------------- 改动立即写盘 ----------------
+            Card commit = new Card("改动立即写盘", 160);
+            Label cl = Ui.Wrap("把少量已有改动（文件 / 注册表项）立即写入硬盘；装大软件请用「安装四步」。", Ui.F85, Ui.Muted);
             cl.Location = new Point(0, 0);
-            cl.Size = new Size(1000, 40);
+            cl.Size = new Size(900, 16);
             commit.Body.Controls.Add(cl);
 
             _p2Commit = new TextBox();
             Ui.StyleInput(_p2Commit);
-            _p2Commit.Location = new Point(0, 50);
+            _p2Commit.Location = new Point(0, 24);
             _p2Commit.Width = 560;
             _p2Commit.Text = "";
             _p2Commit.ForeColor = Ui.Muted;
             commit.Body.Controls.Add(_p2Commit);
 
             Button pickFile = Ui.B("选择文件…");
-            pickFile.Location = new Point(568, 48);
-            pickFile.Width = 96;
-            pickFile.Height = 28;
+            pickFile.Width = 100;
+            pickFile.Height = 32;
+            pickFile.Location = new Point(568, 23);
             pickFile.Click += delegate
             {
                 OpenFileDialog dlg = new OpenFileDialog();
@@ -153,9 +209,9 @@ namespace UwfTeacher
             commit.Body.Controls.Add(pickFile);
 
             Button pickDir = Ui.B("选择文件夹…");
-            pickDir.Location = new Point(670, 48);
             pickDir.Width = 104;
-            pickDir.Height = 28;
+            pickDir.Height = 32;
+            pickDir.Location = new Point(676, 23);
             pickDir.Click += delegate
             {
                 FolderBrowserDialog dlg = new FolderBrowserDialog();
@@ -165,9 +221,9 @@ namespace UwfTeacher
             commit.Body.Controls.Add(pickDir);
 
             Button doCommit = Ui.B("提交到硬盘", true);
-            doCommit.Location = new Point(780, 47);
-            doCommit.Width = 112;
-            doCommit.Height = 30;
+            doCommit.Width = 130;
+            doCommit.Height = 32;
+            doCommit.Location = new Point(788, 23);
             doCommit.Click += delegate
             {
                 string path = (_p2Commit.Text ?? "").Trim();
@@ -178,21 +234,21 @@ namespace UwfTeacher
             };
             commit.Body.Controls.Add(doCommit);
 
-            Label regLabel = Ui.L("注册表项（可选，例如 HKLM\\SOFTWARE\\MyApp）：", Ui.F9, Ui.Muted);
-            regLabel.Location = new Point(0, 100);
+            Label regLabel = Ui.L("注册表项：", Ui.F9, Ui.Muted);
+            regLabel.Location = new Point(0, 68);
             commit.Body.Controls.Add(regLabel);
 
             TextBox regBox = new TextBox();
             Ui.StyleInput(regBox);
-            regBox.Location = new Point(0, 126);
-            regBox.Width = 560;
+            regBox.Location = new Point(88, 64);
+            regBox.Width = 470;
             regBox.Text = @"HKLM\SOFTWARE\";
             commit.Body.Controls.Add(regBox);
 
             Button regCommit = Ui.B("提交注册表项");
-            regCommit.Location = new Point(568, 124);
-            regCommit.Width = 132;
-            regCommit.Height = 30;
+            regCommit.Width = 130;
+            regCommit.Height = 32;
+            regCommit.Location = new Point(566, 63);
             regCommit.Click += delegate
             {
                 string key = (regBox.Text ?? "").Trim();
@@ -205,23 +261,7 @@ namespace UwfTeacher
                 RunAction(delegate { return Uwf.CommitReg(key); }, "注册表提交请求已发送。");
             };
             commit.Body.Controls.Add(regCommit);
-
-            Label tip = Ui.Wrap("提示：如果软件安装时大量写注册表，这种方式容易遗漏。建议直接用上面的四步向导。", Ui.F85, Ui.Muted);
-            tip.Location = new Point(0, 162);
-            tip.Size = new Size(1000, 30);
-            commit.Body.Controls.Add(tip);
             stack.Controls.Add(commit);
-
-            Card guide = new Card("老师常问：装完软件重启又没了，怎么办？", 188);
-            Label g = Ui.Wrap(
-                "① 先看顶部状态：如果显示『保护已关闭』，说明现在装软件正合适，装完执行第 4 步即可。\r\n" +
-                "② 如果显示『保护已开启』，说明安装时系统一直在还原——请按第 1 步关闭保护并重启后重新安装。\r\n" +
-                "③ 装完一定要执行第 4 步『恢复保护』并重启，否则这台机器会一直处于不还原状态。\r\n" +
-                "④ 装软件不要用『维修模式』：那是微软留给 Windows 更新的，退出时更新没装完会黑屏。", Ui.F9, Ui.TextColor);
-            g.Location = new Point(0, 0);
-            g.Size = new Size(1000, 130);
-            guide.Body.Controls.Add(g);
-            stack.Controls.Add(guide);
 
             return page;
         }
@@ -238,6 +278,7 @@ namespace UwfTeacher
             for (int i = 0; i < 4; i++) _steps[i].Action.Enabled = false;
             for (int i = 0; i < 4; i++) _steps[i].SetStatus(StepStatus.Pending);
             _steps[3].Action.Text = "恢复保护并重启";
+            if (_btnInstall != null) _btnInstall.Enabled = installed;
 
             if (!installed)
             {
@@ -440,29 +481,46 @@ namespace UwfTeacher
             dlg.Title = "选择要安装的程序";
             dlg.Filter = "安装程序|*.exe;*.msi;*.bat;*.cmd|所有文件|*.*";
             if (dlg.ShowDialog(this) != DialogResult.OK) return;
+            if (_installerPath != null)
+            {
+                _installerPath.Text = dlg.FileName;
+                UpdateInstallerPreview();
+            }
+            RunInstallerFile(dlg.FileName);
+        }
 
+        /// <summary>启动选定的安装包：msi 自动走 msiexec，其余直接运行；仍在保护中时先提醒。</summary>
+        private void RunInstallerFile(string file)
+        {
+            file = (file ?? "").Trim();
+            if (file.Length == 0)
+            {
+                MessageBox.Show(this, "请先选择安装包（exe / msi）。");
+                return;
+            }
             if (_state.ProtectedNow)
             {
                 if (!Confirm("当前仍在还原状态",
                     "系统现在还在保护中，直接安装的软件重启后会消失。\r\n\r\n仍然要运行吗？（建议先完成第 1、2 步）")) return;
             }
 
-            Log.Info("开始运行安装程序：" + dlg.FileName);
+            Log.Info("开始运行安装程序：" + file);
             try
             {
                 ProcessStartInfo psi = new ProcessStartInfo();
-                if (dlg.FileName.EndsWith(".msi", StringComparison.OrdinalIgnoreCase))
+                if (file.EndsWith(".msi", StringComparison.OrdinalIgnoreCase))
                 {
                     psi.FileName = "msiexec.exe";
-                    psi.Arguments = "/i \"" + dlg.FileName + "\"";
+                    psi.Arguments = "/i \"" + file + "\"";
                 }
                 else
                 {
-                    psi.FileName = dlg.FileName;
-                    psi.WorkingDirectory = Path.GetDirectoryName(dlg.FileName);
+                    psi.FileName = file;
+                    psi.WorkingDirectory = Path.GetDirectoryName(file);
                 }
                 psi.UseShellExecute = true;
                 using (Process.Start(psi)) { }
+                if (_installStatus != null) _installStatus.Text = "已启动：" + file;
                 MessageBox.Show(this,
                     "安装程序已启动，请按平时的方式完成安装。\r\n\r\n" +
                     "安装结束后回到本页，执行第 4 步『恢复保护并重启』。\r\n" +
@@ -472,9 +530,22 @@ namespace UwfTeacher
             catch (Exception ex)
             {
                 Log.Error("运行安装程序失败：" + ex.Message);
+                if (_installStatus != null) _installStatus.Text = "启动失败：" + ex.Message;
                 MessageBox.Show(this, "无法启动安装程序：\r\n" + ex.Message, "错误", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             ReloadState(false);
+        }
+
+        /// <summary>安装包输入框下方的一行命令预览。</summary>
+        private void UpdateInstallerPreview()
+        {
+            if (_cmdPreview == null) return;
+            string p = (_installerPath != null ? (_installerPath.Text ?? "") : "").Trim();
+            if (p.Length == 0) { _cmdPreview.Text = "将要执行：（先选择 exe / msi 安装包）"; return; }
+            if (p.EndsWith(".msi", StringComparison.OrdinalIgnoreCase))
+                _cmdPreview.Text = "将要执行：msiexec.exe /i \"" + p + "\"";
+            else
+                _cmdPreview.Text = "将要执行：" + p;
         }
     }
 }

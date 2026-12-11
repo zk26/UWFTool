@@ -26,6 +26,8 @@ namespace UwfTeacher
         private StatCard _fsTotal, _fsProtected, _fsMaint, _fsError, _fsPending;
         private Label _selCountLabel;
         private Button _btnDiscover, _btnRefreshFleet, _btnUwfFleet, _btnServiceFleet, _btnRestartFleet, _btnShutdownFleet, _btnCancelFleet, _btnMore;
+        private Button _btnPauseFleet, _btnResumeFleet;
+        private Button _btnInstallFleet, _btnUninstallFleet;
         private FleetRunner _runner;
         private bool _localLoaded;
         private Label _emptyHint;
@@ -43,24 +45,88 @@ namespace UwfTeacher
             root.ColumnCount = 1;
             root.RowCount = 5;
             root.BackColor = Ui.Bg;
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 112));
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 76));
-            root.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 150));
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 54));   // 动作栏
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 96));   // 统计（一行）
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 46));   // 批量 / 筛选
+            root.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));  // 表格
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 148));  // 详情
             page.Controls.Add(root);
 
-            // 统计卡
+            // 动作栏：左边一行状态摘要，右边主操作按钮
+            TableLayoutPanel bar = new TableLayoutPanel();
+            bar.Dock = DockStyle.Fill;
+            bar.ColumnCount = 2;
+            bar.RowCount = 1;
+            bar.BackColor = Color.Transparent;
+            bar.Margin = new Padding(Ui.PagePad, 8, Ui.PagePad, 2);
+            bar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            bar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            bar.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+
+            _fleetStatus = Ui.L("就绪。", Ui.F9B, Ui.TextColor);
+            _fleetStatus.Margin = new Padding(0, 0, 16, 0);
+            _fleetStatus.Anchor = AnchorStyles.Left;
+            bar.Controls.Add(_fleetStatus, 0, 0);
+
+            FlowLayoutPanel barBtns = new FlowLayoutPanel();
+            barBtns.FlowDirection = FlowDirection.LeftToRight;
+            barBtns.WrapContents = false;
+            barBtns.AutoSize = true;
+            barBtns.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            barBtns.Anchor = AnchorStyles.Right;
+            barBtns.BackColor = Color.Transparent;
+
+            _btnRefreshFleet = Ui.B("刷新状态", true);
+            _btnRefreshFleet.Width = 100;
+            _btnRefreshFleet.Margin = new Padding(0);
+            _btnRefreshFleet.Click += delegate { RefreshFleet(false); };
+
+            _btnDiscover = Ui.B("搜索学生机");
+            _btnDiscover.Width = 100;
+            _btnDiscover.Margin = new Padding(8, 0, 0, 0);
+            _btnDiscover.Click += delegate { OpenDiscovery(); };
+
+            _btnUwfFleet = Ui.B("UWF ▼");
+            _btnUwfFleet.Width = 76;
+            _btnUwfFleet.Margin = new Padding(8, 0, 0, 0);
+            _btnUwfFleet.Click += delegate { ShowUwfMenu(); };
+
+            _btnServiceFleet = Ui.B("维修模式 ▼");
+            _btnServiceFleet.Width = 104;
+            _btnServiceFleet.Margin = new Padding(8, 0, 0, 0);
+            _btnServiceFleet.Click += delegate { ShowServicingMenu(); };
+
+            _btnMore = Ui.B("更多 ▼");
+            _btnMore.Width = 76;
+            _btnMore.Margin = new Padding(8, 0, 0, 0);
+            _btnMore.Click += delegate { ShowMoreMenu(); };
+
+            _btnCancelFleet = Ui.Danger("取消");
+            _btnCancelFleet.Width = 68;
+            _btnCancelFleet.Margin = new Padding(8, 0, 0, 0);
+            _btnCancelFleet.Visible = false;
+            _btnCancelFleet.Click += delegate { if (_runner != null) _runner.Cancel(); };
+
+            barBtns.Controls.Add(_btnRefreshFleet);
+            barBtns.Controls.Add(_btnDiscover);
+            barBtns.Controls.Add(_btnUwfFleet);
+            barBtns.Controls.Add(_btnServiceFleet);
+            barBtns.Controls.Add(_btnMore);
+            barBtns.Controls.Add(_btnCancelFleet);
+            bar.Controls.Add(barBtns, 1, 0);
+            root.Controls.Add(bar, 0, 0);
+
+            // 统计压缩成一行
             TableLayoutPanel stats = new TableLayoutPanel();
             stats.Dock = DockStyle.Fill;
             stats.ColumnCount = 5;
             stats.RowCount = 1;
             stats.BackColor = Color.Transparent;
-            stats.Margin = new Padding(Ui.PagePad, 16, Ui.PagePad, 10);
+            stats.Margin = new Padding(Ui.PagePad, 4, Ui.PagePad, 8);
             for (int i = 0; i < 5; i++) stats.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 20f));
             stats.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
 
-            _fsTotal = MakeStat("计算机总数", "0", "台");
+            _fsTotal = MakeStat("总数", "0", "台");
             _fsProtected = MakeStat("保护中", "0", "台");
             _fsMaint = MakeStat("暂停还原", "0", "台");
             _fsPending = MakeStat("待重启", "0", "台");
@@ -75,112 +141,77 @@ namespace UwfTeacher
             stats.Controls.Add(_fsMaint, 2, 0);
             stats.Controls.Add(_fsPending, 3, 0);
             stats.Controls.Add(_fsError, 4, 0);
-            root.Controls.Add(stats, 0, 0);
+            root.Controls.Add(stats, 0, 1);
 
-            // 工具栏（两行：操作 / 筛选）
-            Panel barHost = new Panel();
-            barHost.Dock = DockStyle.Fill;
-            barHost.BackColor = Color.Transparent;
-            barHost.Margin = new Padding(Ui.PagePad, 0, Ui.PagePad, 8);
+            // 批量操作 + 筛选，紧贴表格上沿；选中计数动态显示
+            TableLayoutPanel batch = new TableLayoutPanel();
+            batch.Dock = DockStyle.Fill;
+            batch.ColumnCount = 2;
+            batch.RowCount = 1;
+            batch.BackColor = Color.Transparent;
+            batch.Margin = new Padding(Ui.PagePad, 0, Ui.PagePad, 10);
+            batch.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            batch.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            batch.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
 
-            FlowLayoutPanel bar = new FlowLayoutPanel();
-            bar.Dock = DockStyle.Top;
-            bar.Height = 32;
-            bar.FlowDirection = FlowDirection.LeftToRight;
-            bar.WrapContents = false;
-            bar.BackColor = Color.Transparent;
+            FlowLayoutPanel batchBtns = new FlowLayoutPanel();
+            batchBtns.FlowDirection = FlowDirection.LeftToRight;
+            batchBtns.WrapContents = false;
+            batchBtns.Dock = DockStyle.Fill;
+            batchBtns.BackColor = Color.Transparent;
 
-            _btnDiscover = Ui.B("搜索学生机");
-            _btnDiscover.Width = 108;
-            _btnDiscover.Height = 32;
-            _btnDiscover.Margin = new Padding(0, 0, 0, 0);
-            _btnDiscover.Click += delegate { OpenDiscovery(); };
+            _selCountLabel = Ui.L("已选 0 台", Ui.F9B, Ui.TextColor);
+            _selCountLabel.Margin = new Padding(0, 10, 16, 0);
 
-            _btnRefreshFleet = Ui.B("刷新全部状态", true);
-            _btnRefreshFleet.Width = 120;
-            _btnRefreshFleet.Height = 32;
-            _btnRefreshFleet.Margin = new Padding(8, 0, 0, 0);
-            _btnRefreshFleet.Click += delegate { RefreshFleet(false); };
+            _btnPauseFleet = Ui.B("暂停还原");
+            _btnPauseFleet.Width = 92;
+            _btnPauseFleet.Height = 32;
+            _btnPauseFleet.Margin = new Padding(0, 2, 0, 0);
+            _btnPauseFleet.Click += delegate { StartAction("disable", "暂停还原"); };
 
-            _btnUwfFleet = Ui.B("UWF ▼", true);
-            _btnUwfFleet.Width = 92;
-            _btnUwfFleet.Height = 32;
-            _btnUwfFleet.Margin = new Padding(16, 0, 0, 0);
-            _btnUwfFleet.Click += delegate { ShowUwfMenu(); };
+            _btnResumeFleet = Ui.B("恢复还原");
+            _btnResumeFleet.Width = 92;
+            _btnResumeFleet.Height = 32;
+            _btnResumeFleet.Margin = new Padding(8, 2, 0, 0);
+            _btnResumeFleet.Click += delegate { StartAction("enable", "恢复还原"); };
 
-            _btnServiceFleet = Ui.B("维修模式 ▼");
-            _btnServiceFleet.Width = 104;
-            _btnServiceFleet.Height = 32;
-            _btnServiceFleet.Margin = new Padding(8, 0, 0, 0);
-            _btnServiceFleet.Click += delegate { ShowServicingMenu(); };
+            _btnInstallFleet = Ui.B("安装软件");
+            _btnInstallFleet.Width = 92;
+            _btnInstallFleet.Height = 32;
+            _btnInstallFleet.Margin = new Padding(8, 2, 0, 0);
+            _btnInstallFleet.Click += delegate
+            {
+                if (CheckedMachines().Count == 0) { MessageBox.Show(this, "请先勾选要安装软件的计算机。"); return; }
+                OpenInstallWizard();
+            };
+
+            _btnUninstallFleet = Ui.B("卸载软件");
+            _btnUninstallFleet.Width = 92;
+            _btnUninstallFleet.Height = 32;
+            _btnUninstallFleet.Margin = new Padding(8, 2, 0, 0);
+            _btnUninstallFleet.Click += delegate
+            {
+                if (CheckedMachines().Count == 0) { MessageBox.Show(this, "请先勾选要卸载软件的计算机。"); return; }
+                OpenUninstallWizard();
+            };
 
             _btnRestartFleet = Ui.B("重启");
             _btnRestartFleet.Width = 68;
             _btnRestartFleet.Height = 32;
-            _btnRestartFleet.Margin = new Padding(16, 0, 0, 0);
+            _btnRestartFleet.Margin = new Padding(8, 2, 0, 0);
             _btnRestartFleet.Click += delegate { StartAction("restart", "重启"); };
 
             _btnShutdownFleet = Ui.B("关机");
             _btnShutdownFleet.Width = 68;
             _btnShutdownFleet.Height = 32;
-            _btnShutdownFleet.Margin = new Padding(8, 0, 0, 0);
+            _btnShutdownFleet.Margin = new Padding(8, 2, 0, 0);
             _btnShutdownFleet.Click += delegate { StartAction("shutdown", "关机"); };
-
-            _btnMore = Ui.B("更多操作");
-            _btnMore.Width = 100;
-            _btnMore.Height = 32;
-            _btnMore.Margin = new Padding(8, 0, 0, 0);
-            _btnMore.Click += delegate { ShowMoreMenu(); };
-
-            _btnCancelFleet = Ui.Danger("取消");
-            _btnCancelFleet.Width = 68;
-            _btnCancelFleet.Height = 32;
-            _btnCancelFleet.Margin = new Padding(8, 0, 0, 0);
-            _btnCancelFleet.Visible = false;
-            _btnCancelFleet.Click += delegate { if (_runner != null) _runner.Cancel(); };
-            bar.Controls.Add(_btnDiscover);
-            bar.Controls.Add(_btnRefreshFleet);
-            bar.Controls.Add(_btnUwfFleet);
-            bar.Controls.Add(_btnServiceFleet);
-            bar.Controls.Add(_btnRestartFleet);
-            bar.Controls.Add(_btnShutdownFleet);
-            bar.Controls.Add(_btnMore);
-            bar.Controls.Add(_btnCancelFleet);
-
-            FlowLayoutPanel filterBar = new FlowLayoutPanel();
-            filterBar.Dock = DockStyle.Top;
-            filterBar.Height = 32;
-            filterBar.FlowDirection = FlowDirection.LeftToRight;
-            filterBar.WrapContents = false;
-            filterBar.BackColor = Color.Transparent;
-
-            _selCountLabel = Ui.L("已勾选：0 台", Ui.F9, Ui.Muted);
-            _selCountLabel.AutoSize = true;
-            _selCountLabel.Margin = new Padding(0, 7, 0, 0);
-
-            _search = new TextBox();
-            Ui.StyleInput(_search);
-            _search.Width = 168;
-            _search.Height = 28;
-            _search.Margin = new Padding(12, 1, 0, 0);
-            _search.TextChanged += delegate { ApplyFilter(); };
-
-            _onlyIssues = new CheckBox();
-            _onlyIssues.Text = "只看异常";
-            _onlyIssues.Font = Ui.F9;
-            _onlyIssues.AutoSize = true;
-            _onlyIssues.Margin = new Padding(12, 7, 0, 0);
-            _onlyIssues.CheckedChanged += delegate { ApplyFilter(); };
-
-            Label searchHint = Ui.L("搜索：", Ui.F9, Ui.Muted);
-            searchHint.AutoSize = true;
-            searchHint.Margin = new Padding(4, 7, 0, 0);
 
             _selectAll = new CheckBox();
             _selectAll.Text = "全选";
             _selectAll.Font = Ui.F9;
             _selectAll.AutoSize = true;
-            _selectAll.Margin = new Padding(0, 5, 14, 0);
+            _selectAll.Margin = new Padding(16, 10, 0, 0);
             _selectAll.CheckedChanged += delegate
             {
                 foreach (DataGridViewRow row in _grid.Rows)
@@ -190,20 +221,47 @@ namespace UwfTeacher
                 UpdateSelectionCount();
             };
 
-            filterBar.Controls.Add(_selectAll);
-            filterBar.Controls.Add(_selCountLabel);
-            filterBar.Controls.Add(searchHint);
-            filterBar.Controls.Add(_search);
-            filterBar.Controls.Add(_onlyIssues);
+            batchBtns.Controls.Add(_selCountLabel);
+            batchBtns.Controls.Add(_btnPauseFleet);
+            batchBtns.Controls.Add(_btnResumeFleet);
+            batchBtns.Controls.Add(_btnInstallFleet);
+            batchBtns.Controls.Add(_btnUninstallFleet);
+            batchBtns.Controls.Add(_btnRestartFleet);
+            batchBtns.Controls.Add(_btnShutdownFleet);
+            batchBtns.Controls.Add(_selectAll);
+            batch.Controls.Add(batchBtns, 0, 0);
 
-            barHost.Controls.Add(filterBar);
-            barHost.Controls.Add(bar);
-            root.Controls.Add(barHost, 0, 1);
+            FlowLayoutPanel filterBar = new FlowLayoutPanel();
+            filterBar.FlowDirection = FlowDirection.LeftToRight;
+            filterBar.WrapContents = false;
+            filterBar.AutoSize = true;
+            filterBar.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            filterBar.Anchor = AnchorStyles.Right;
+            filterBar.BackColor = Color.Transparent;
+
+            _onlyIssues = new CheckBox();
+            _onlyIssues.Text = "只看异常";
+            _onlyIssues.Font = Ui.F9;
+            _onlyIssues.AutoSize = true;
+            _onlyIssues.Margin = new Padding(0, 10, 0, 0);
+            _onlyIssues.CheckedChanged += delegate { ApplyFilter(); };
+
+            _search = new TextBox();
+            Ui.StyleInput(_search);
+            _search.Width = 180;
+            _search.Height = 30;
+            _search.Margin = new Padding(10, 3, 0, 0);
+            _search.TextChanged += delegate { ApplyFilter(); };
+
+            filterBar.Controls.Add(_onlyIssues);
+            filterBar.Controls.Add(_search);
+            batch.Controls.Add(filterBar, 1, 0);
+            root.Controls.Add(batch, 0, 2);
 
             // 表格
             _grid = new DataGridView();
             _grid.Dock = DockStyle.Fill;
-            _grid.Margin = new Padding(Ui.PagePad, 0, Ui.PagePad, 8);
+            _grid.Margin = new Padding(Ui.PagePad, 0, Ui.PagePad, 12);
             Ui.StyleGrid(_grid);
             _grid.ReadOnly = false;
             _grid.MultiSelect = false;
@@ -280,7 +338,6 @@ namespace UwfTeacher
                 object v = _grid.Rows[e.RowIndex].Cells[e.ColumnIndex].Value;
                 e.ToolTipText = v == null ? "" : Convert.ToString(v);
             };
-            _grid.Resize += delegate { Ui.ApplyRegion(_grid, 10); };
             _grid.CellDoubleClick += delegate(object s, DataGridViewCellEventArgs e)
             {
                 if (e.RowIndex < 0) return;
@@ -317,13 +374,13 @@ namespace UwfTeacher
             };
             RoundedPanel tableCard = new RoundedPanel();
             tableCard.Dock = DockStyle.Fill;
-            tableCard.Margin = new Padding(Ui.PagePad, 0, Ui.PagePad, 10);
+            tableCard.Margin = new Padding(Ui.PagePad, 0, Ui.PagePad, 12);
             tableCard.Padding = new Padding(1);
             _grid.Margin = new Padding(0);
             tableCard.Controls.Add(_grid);
-            root.Controls.Add(tableCard, 0, 2);
+            root.Controls.Add(tableCard, 0, 3);   // 第 3 行才是 Percent 100 的表格行；放进第 2 行会被 46px 批量行压扁
 
-            _emptyHint = Ui.L("还没有计算机\r\n\r\n点左上角「搜索学生机」自动发现同一网段里的机器\r\n也可以到「机器清单」按编号批量添加（PC-01 … PC-50）",
+            _emptyHint = Ui.L("还没有计算机：点「搜索学生机」自动发现，或到「机器清单」批量添加",
                               Ui.F10, Ui.Muted);
             _emptyHint.AutoSize = false;
             _emptyHint.TextAlign = ContentAlignment.MiddleCenter;
@@ -333,7 +390,7 @@ namespace UwfTeacher
             _grid.Resize += delegate { LayoutEmptyHint(); };
             _emptyHint.BringToFront();
 
-            // 详情
+            // 详情（精简：标题 + 一排小按钮 + 文本）
             RoundedPanel detailPanel = new RoundedPanel();
             detailPanel.Dock = DockStyle.Fill;
             detailPanel.Margin = new Padding(Ui.PagePad, 0, Ui.PagePad, 8);
@@ -345,11 +402,9 @@ namespace UwfTeacher
             FlowLayoutPanel db = new FlowLayoutPanel();
             db.FlowDirection = FlowDirection.LeftToRight;
             db.WrapContents = false;
-            db.Height = 30;
             db.AutoSize = true;
             db.AutoSizeMode = AutoSizeMode.GrowAndShrink;
             db.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            db.Location = new Point(300, 8);
             db.BackColor = Ui.CardBg;
 
             Button bRefreshOne = SmallButton("刷新此台");
@@ -385,9 +440,9 @@ namespace UwfTeacher
             db.Controls.Add(bEx);
             db.Controls.Add(bOpen);
             db.Controls.Add(bCopy);
-            db.Location = new Point(Math.Max(320, detailPanel.Width - 400), 8);
+            db.Location = new Point(Math.Max(320, detailPanel.Width - 400), 10);
             detailPanel.Controls.Add(db);
-            detailPanel.Resize += delegate { db.Location = new Point(Math.Max(320, detailPanel.Width - db.Width - 20), 8); };
+            detailPanel.Resize += delegate { db.Location = new Point(Math.Max(320, detailPanel.Width - db.Width - 20), 10); };
 
             _detail = new TextBox();
             _detail.Multiline = true;
@@ -395,24 +450,12 @@ namespace UwfTeacher
             _detail.BorderStyle = BorderStyle.None;
             _detail.BackColor = Ui.CardBg;
             _detail.Font = Ui.F9;
-            _detail.Location = new Point(20, 40);
-            _detail.Size = new Size(detailPanel.Width - 40, detailPanel.Height - 48);
+            _detail.Location = new Point(20, 46);
+            _detail.Size = new Size(detailPanel.Width - 40, detailPanel.Height - 52);
             _detail.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom;
             _detail.ScrollBars = ScrollBars.Vertical;
             detailPanel.Controls.Add(_detail);
-            root.Controls.Add(detailPanel, 0, 3);
-
-            // 状态条
-            Panel statusBar = new Panel();
-            statusBar.Dock = DockStyle.Fill;
-            statusBar.Margin = new Padding(Ui.PagePad, 0, Ui.PagePad, 6);
-            statusBar.BackColor = Color.Transparent;
-
-            _fleetStatus = Ui.L("尚未读取机器状态。点“刷新全部状态”开始。", Ui.F85, Ui.Muted);
-            _fleetStatus.Location = new Point(0, 2);
-            _fleetStatus.AutoSize = true;
-            statusBar.Controls.Add(_fleetStatus);
-            root.Controls.Add(statusBar, 0, 4);
+            root.Controls.Add(detailPanel, 0, 4);
 
             return page;
         }
@@ -442,7 +485,7 @@ namespace UwfTeacher
         private Button SmallButton(string text)
         {
             Button b = Ui.B(text);
-            b.Height = 26;
+            b.Height = 32;
             b.Width = 84;
             b.Font = Ui.F85;
             b.Margin = new Padding(0, 0, 4, 0);
@@ -590,13 +633,13 @@ namespace UwfTeacher
             string text;
             if (s.Total == 0)
             {
-                text = "还没有机器：点左上角「搜索学生机」自动发现，或到「机器清单」按编号批量添加。";
+                text = "清单是空的：点「搜索学生机」自动发现，或到「机器清单」批量添加。";
             }
             else
             {
-                text = "共 " + s.Total + " 台 · 在线 " + s.Online + " 台 · 已勾选 " + checkedCount + " 台";
-                if (s.Maintenance > 0) text += " · 暂停还原 " + s.Maintenance + " 台";
-                if (s.Error > 0) text += " · 异常 " + s.Error + " 台";
+                text = "共 " + s.Total + " 台 · 在线 " + s.Online + " · 已选 " + checkedCount + " 台";
+                if (s.Maintenance > 0) text += " · 暂停还原 " + s.Maintenance;
+                if (s.Error > 0) text += " · 异常 " + s.Error;
             }
             if (_runner != null && _runner.Running) text = "正在处理… " + text;
             _fleetStatus.Text = text;
@@ -647,7 +690,7 @@ namespace UwfTeacher
             Log.Warn("跳过离线机器：" + m.Name + "（" + action + "）");
             MessageBox.Show(this,
                 m.Name + " 现在处于离线状态，不能" + action + "。\r\n\r\n" +
-                "请先确认这台机器已开机、网络通了，再点「刷新此台」或「刷新全部状态」，" +
+                "请先确认这台机器已开机、网络通了，再点「刷新此台」或「刷新状态」，" +
                 "等状态变成「正常」后再操作。",
                 "设备离线", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return true;
@@ -685,7 +728,7 @@ namespace UwfTeacher
             {
                 MessageBox.Show(this,
                     "勾选的 " + targets.Count + " 台计算机现在全部离线，无法" + action + "。\r\n\r\n" +
-                    names + "\r\n\r\n请先确认机器已开机、网络通了，再点「刷新全部状态」。",
+                    names + "\r\n\r\n请先确认机器已开机、网络通了，再点「刷新状态」。",
                     "设备全部离线", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return false;
             }
@@ -709,7 +752,7 @@ namespace UwfTeacher
         private void UpdateSelectionCount()
         {
             int n = CheckedMachines().Count;
-            if (_selCountLabel != null) _selCountLabel.Text = "已勾选：" + n + " 台";
+            if (_selCountLabel != null) _selCountLabel.Text = "已选 " + n + " 台";
             if (_fleetStatus != null && !(_runner != null && _runner.Running)) UpdateFleetStats();
         }
 
@@ -744,13 +787,13 @@ namespace UwfTeacher
                 _emptyHint.Visible = visibleRows == 0;
                 if (_emptyHint.Visible)
                 {
-                    _emptyHint.Text = "没有符合筛选条件的计算机\r\n\r\n清空搜索框或取消「只看异常」";
+                    _emptyHint.Text = "没有符合筛选的机器\r\n\r\n清空搜索或取消「只看异常」";
                     LayoutEmptyHint();
                     _emptyHint.BringToFront();
                 }
                 else
                 {
-                    _emptyHint.Text = "还没有计算机\r\n\r\n点左上角「搜索学生机」自动发现同一网段里的机器\r\n也可以到「机器清单」按编号批量添加（PC-01 … PC-50）";
+                    _emptyHint.Text = "还没有计算机\r\n\r\n点「搜索学生机」自动发现，或到「机器清单」批量添加";
                 }
             }
         }
@@ -1120,6 +1163,10 @@ namespace UwfTeacher
             _btnRefreshFleet.Enabled = enabled;
             _btnUwfFleet.Enabled = enabled;
             _btnServiceFleet.Enabled = enabled;
+            _btnPauseFleet.Enabled = enabled;
+            _btnResumeFleet.Enabled = enabled;
+            _btnInstallFleet.Enabled = enabled;
+            _btnUninstallFleet.Enabled = enabled;
             _btnRestartFleet.Enabled = enabled;
             _btnShutdownFleet.Enabled = enabled;
             _btnMore.Enabled = enabled;
@@ -1149,7 +1196,7 @@ namespace UwfTeacher
                     "用当前 Windows 账号扫描也可以（同名同密码时能读到状态），但机房通常需要用学生机的管理员账号。\r\n\r\n" +
                     "先去「机器清单」填账号吗？\r\n【是】去填账号　【否】直接扫描　【取消】返回",
                     "提示", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
-                if (r == DialogResult.Yes) { SelectPage(2); return; }
+                if (r == DialogResult.Yes) { SelectPage(1); return; }
                 if (r == DialogResult.Cancel) return;
             }
             using (DiscoveryForm dlg = new DiscoveryForm(TargetForHost))
@@ -1241,7 +1288,7 @@ namespace UwfTeacher
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("连接体检（勾选的机器）", null, delegate { DiagnoseChecked(); });
             menu.Items.Add("打开目录（选中的机器 · C$）", null, delegate { OpenMachineFolder(SelectedMachine()); });
-            menu.Items.Add("打开机器清单", null, delegate { SelectPage(2); });
+            menu.Items.Add("打开机器清单", null, delegate { SelectPage(1); });
             menu.Show(_btnMore, new Point(0, _btnMore.Height));
         }
 
@@ -1407,8 +1454,7 @@ namespace UwfTeacher
             if (m == null)
             {
                 _detailTitle.Text = "选中一台计算机查看详情";
-                _detail.Text = "提示：点击表格里的任意一行，这里会显示这台机器的连接情况、保护状态和最近一次错误。\r\n" +
-                              "双击某一行可以直接打开这台机器的 C 盘（\\\\机器名\\C$），也可以点右下角「打开目录」。";
+                _detail.Text = "点击表格任意一行，这里显示它的连接、保护状态和最近错误；双击一行可直接打开它的 C 盘（\\\\机器名\\C$）。";
                 return;
             }
             RemoteState st = m.State;
@@ -1420,7 +1466,7 @@ namespace UwfTeacher
 
             if (st == null)
             {
-                sb.AppendLine("还没有读取状态。点「刷新此台」或顶部的「刷新全部」开始。");
+                sb.AppendLine("还没有读取状态：点「刷新状态」或右侧「刷新此台」开始。");
                 _detail.Text = sb.ToString();
                 _detailTitle.Text = m.DisplayName + " · 详情";
                 return;
@@ -1715,73 +1761,19 @@ namespace UwfTeacher
             }
         }
 
-        // ------------------------------------------------------------------ remote install page
-
-        private Panel BuildRemoteInstallPage()
+        private void OpenUninstallWizard()
         {
-            Panel page = new Panel();
-            page.Dock = DockStyle.Fill;
-            page.BackColor = Ui.Bg;
-
-            FlowLayoutPanel stack = Ui.Stack();
-            page.Controls.Add(stack);
-
-            Card hero = new Card("远程安装：关闭保护 → 装软件 → 恢复保护，装好的东西重启后还在", 224, Ui.Accent);
-            hero.Tint = Ui.TintBlue;
-            Label t = Ui.Wrap("向导自动完成：给所选机器关闭 UWF 保护（暂停还原，不是维修模式） → 重启 → 等机器回到在线 → 分发并部署（安装包无人值守安装 / 便携版拷目录+公共桌面快捷方式） → 恢复保护 → 重启生效。", Ui.F9, Ui.TextColor);
-            t.Location = new Point(0, 0);
-            t.Size = new Size(960, 40);
-            hero.Body.Controls.Add(t);
-
-            Button start = Ui.B("开始远程安装向导", true);
-            start.Location = new Point(0, 52);
-            start.Width = 180;
-            start.Height = 34;
-            start.Click += delegate { OpenInstallWizard(); };
-            hero.Body.Controls.Add(start);
-
-            Button quick = Ui.B("先给所选机器暂停还原");
-            quick.Location = new Point(190, 52);
-            quick.Width = 180;
-            quick.Height = 34;
-            quick.Click += delegate { StartAction("disable", "暂停还原（关闭 UWF 保护）"); };
-            hero.Body.Controls.Add(quick);
-
-            Button sel = Ui.B("去勾选计算机");
-            sel.Location = new Point(380, 52);
-            sel.Width = 120;
-            sel.Height = 34;
-            sel.Click += delegate { SelectPage(0); };
-            hero.Body.Controls.Add(sel);
-
-            Label hint = Ui.Wrap("提示：向导里的“分发安装包”会先把文件复制到每台机器的 C:\\Windows\\Temp\\UWFTeacher\\deploy，再在本机运行，适合安装包比较大、共享路径不稳定的情况。", Ui.F85, Ui.Muted);
-            hint.Location = new Point(0, 100);
-            hint.Size = new Size(960, 44);
-            hero.Body.Controls.Add(hint);
-            stack.Controls.Add(hero);
-
-            Card pre = new Card("开始前请确认", 158);
-            Label p = Ui.Wrap(
-                "① 教师机能访问每台学生机的 \\\\计算机名\\C$（管理共享）和 WMI；\r\n" +
-                "② 使用的账号是学生机的本地管理员（工作组环境还需要目标机执行过一次 tools\\启用远程管理.cmd）；\r\n" +
-                "③ 学生机都装了 UWF（企业版 / 教育版 / IoT 版），且当前处于“保护已开启”；\r\n" +
-                "④ 安装包支持静默安装参数（如 /S、/quiet /norestart），否则会弹在学生机屏幕上等人点。", Ui.F9, Ui.TextColor);
-            p.Location = new Point(0, 0);
-            p.Size = new Size(960, 150);
-            pre.Body.Controls.Add(p);
-            stack.Controls.Add(pre);
-
-            Card faq = new Card("常见情况", 128);
-            Label q = Ui.Wrap(
-                "• 有的机器失败：点“连接体检”看是 ping、共享、WMI 还是权限问题。\r\n" +
-                "• 重启后连不上：等 1–2 分钟再刷新，或确认机器没有停在登录界面等待输入密码。\r\n" +
-                "• 装完忘记恢复还原：总览页顶部“暂停还原”数字会大于 0，勾选这些机器再点“恢复还原”。", Ui.F9, Ui.TextColor);
-            q.Location = new Point(0, 0);
-            q.Size = new Size(960, 120);
-            faq.Body.Controls.Add(q);
-            stack.Controls.Add(faq);
-
-            return page;
+            if (!EnsureMasterChecks()) return;
+            List<Machine> targets = CheckedMachines();
+            if (targets.Count == 0) targets = VisibleMachines();
+            if (targets.Count == 0) { MessageBox.Show(this, "请先添加计算机。"); return; }
+            if (!FilterOffline(ref targets, "远程卸载")) return;
+            using (RemoteUninstallForm f = new RemoteUninstallForm(targets, _settings, TargetFor))
+            {
+                f.ShowDialog(this);
+                foreach (Machine m in targets) UpdateFleetRow(m);
+                UpdateFleetStats();
+            }
         }
     }
 }
