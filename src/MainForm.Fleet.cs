@@ -280,10 +280,10 @@ namespace UwfTeacher
             _grid.Columns.Add(TextCol("group", "分组", 52, true));
             _grid.Columns.Add(TextCol("status", "状态", 82, true));
             _grid.Columns.Add(TextCol("protect", "保护", 78, true));
-            _grid.Columns.Add(TextCol("maint", "暂停还原", 78, true));
-            _grid.Columns.Add(TextCol("pending", "待重启", 56, true));
+            _grid.Columns.Add(TextCol("maint", "暂停还原", 88, true));
+            _grid.Columns.Add(TextCol("pending", "待重启", 66, true));
             _grid.Columns.Add(TextCol("usage", "缓存", 76, true));
-            _grid.Columns.Add(TextCol("transport", "通道", 46, true));
+            _grid.Columns.Add(TextCol("transport", "通道", 56, true));
             _grid.Columns.Add(TextCol("last", "上次操作", 100, true));
             _grid.Columns.Add(TextCol("note", "说明", 160, true));
 

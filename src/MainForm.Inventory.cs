@@ -162,7 +162,7 @@ namespace UwfTeacher
             _invCount.Margin = new Padding(0, 12, 24, 0);
             bar1.Controls.Add(_invCount);
 
-            Button add = Ui.B("手动添加…", true);
+            Button add = Ui.B("手动添加", true);
             add.Width = 108;
             add.Height = 36;
             add.Margin = new Padding(0, 8, 12, 0);

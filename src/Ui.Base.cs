@@ -197,8 +197,8 @@ namespace UwfTeacher
                            Ui.Render.TextCenter);
             if (_sub.Length > 0)
             {
-                Ui.Render.Text(g, _sub, Ui.T.Font.Tiny, new Rectangle(Ui.T.Space.Xxl, y + 22,
-                               Width - Ui.T.Space.Xxl * 2, 30), Ui.Theme.TextTertiary, Ui.Render.TextWrap);
+                Ui.Render.Text(g, _sub, Ui.T.Font.Tiny, new Rectangle(Ui.T.Space.Lg, y + 22,
+                               Width - Ui.T.Space.Lg * 2, 20), Ui.Theme.TextTertiary, Ui.Render.TextCenter);
             }
         }
     }

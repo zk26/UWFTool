@@ -451,7 +451,7 @@ namespace UwfTeacher
                 case ButtonKind.Ghost:
                     b.BackColor = CardBg;
                     b.ForeColor = Muted;
-                    b.FlatAppearance.BorderColor = Border;
+                    b.FlatAppearance.BorderColor = BorderStrong;
                     b.FlatAppearance.MouseOverBackColor = SoftGray;
                     b.FlatAppearance.MouseDownBackColor = Mix(SoftGray, Border, 0.3f);
                     break;
@@ -505,7 +505,7 @@ namespace UwfTeacher
                     b.BaseColor = CardBg;
                     b.MouseBaseColor = SoftGray;
                     b.DownBaseColor = SoftGray;
-                    b.BorderColor = Border;
+                    b.BorderColor = BorderStrong;
                     b.InnerBorderColor = CardBg;
                     b.FadeGlow = false;
                     b.ForeColor = Muted;
@@ -1119,6 +1119,8 @@ namespace UwfTeacher
             Rectangle r = new Rectangle(0, 0, Width - 1, Height - 1);
             Color bg = _hover ? Ui.SoftGray : Ui.CardBg;
             Ui.FillRound(g, r, 8, bg);
+            // 1px 边框与刷新按钮一致（否则白底上看不出这是按钮）
+            Ui.Render.BorderRound(g, r, 8, Ui.BorderStrong);
             Color fg = Ui.Muted;
             float cx = Width / 2f, cy = Height / 2f;
             if (Ui.Dark)
@@ -1416,8 +1418,9 @@ namespace UwfTeacher
 
             if (!string.IsNullOrEmpty(Title))
             {
-                // 标题区 50px：文字基线与分隔线之间留足呼吸，分隔线用 Divider 弱化（Linear 降噪）
-                Ui.Render.Text(g, Title, Ui.T.Font.H2, new Point(Ui.SpLg, 15), Ui.Theme.Text, Ui.Render.TextLeft);
+                // 标题在 0..46 区间垂直居中（点模式 DrawText 的 VerticalCenter 不生效，必须给矩形）
+                Ui.Render.Text(g, Title, Ui.T.Font.H2, new Rectangle(Ui.SpLg, 0, Width - Ui.SpLg * 2, 46),
+                               Ui.Theme.Text, Ui.Render.TextLeft);
                 using (Pen p = new Pen(Ui.Theme.Divider))
                 {
                     g.DrawLine(p, Ui.SpLg, 46, Width - Ui.SpLg, 46);
@@ -1473,8 +1476,9 @@ namespace UwfTeacher
             }
             Ui.Render.BorderRound(g, r, Ui.RadiusCard, Ui.Theme.Border);
 
-            Ui.Render.Text(g, Caption, Ui.T.Font.Caption, new Point(Ui.SpLg, Ui.T.Space.Md), Ui.Theme.TextSecondary,
-                           Ui.Render.TextLeft);
+            // caption 在顶部 0..26 区间垂直居中（矩形模式），不再贴着卡片顶边
+            Ui.Render.Text(g, Caption, Ui.T.Font.Caption, new Rectangle(Ui.SpLg, 0, Width - Ui.SpLg * 2, 26),
+                           Ui.Theme.TextSecondary, Ui.Render.TextLeft);
 
             bool compact = Height < 96;
             System.Drawing.Font valueFont = compact ? Ui.T.Font.H1 : Ui.T.Font.Display;
