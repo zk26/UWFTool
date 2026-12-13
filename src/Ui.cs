@@ -565,7 +565,7 @@ namespace UwfTeacher
             l.Height = 22;
             l.TextAlign = ContentAlignment.MiddleCenter;
             l.Padding = new Padding(8, 0, 8, 0);
-            ApplyRegion(l, 6);
+            ApplyRegion(l, T.Radius.Control);
             return l;
         }
 
@@ -650,11 +650,10 @@ namespace UwfTeacher
 
         public static void StyleInput(TextBox t)
         {
-            t.Font = F9;
+            t.Font = T.Font.Body;          // 输入用 13px 正文，比辅助文字更易读
             t.BorderStyle = BorderStyle.FixedSingle;
             t.BackColor = InputBg;
-            t.ForeColor = TextColor;
-            t.ForeColor = TextColor;
+            t.ForeColor = Theme.Text;
         }
 
         /// <summary>统一的表格皮肤：柔和表头、隔行底色、轻网格线、整行选中。</summary>
@@ -698,6 +697,31 @@ namespace UwfTeacher
             g.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
             g.StandardTab = true;
 
+            // 行 hover 高亮：鼠标扫过时整行微微抬起，扫读长表格时不容易串行（Stripe / Linear 的表格手感）
+            if (Convert.ToString(g.Tag) != "gridskin")
+            {
+                g.Tag = "gridskin";
+                int hoverRow = -1;
+                g.CellMouseEnter += delegate(object s, DataGridViewCellEventArgs e)
+                {
+                    if (e.RowIndex < 0 || e.RowIndex >= g.Rows.Count) return;
+                    if (hoverRow == e.RowIndex) return;
+                    ClearHoverRow(g, hoverRow);
+                    hoverRow = e.RowIndex;
+                    g.Rows[hoverRow].DefaultCellStyle.BackColor = Mix(CardBg, GridSel, 0.45f);
+                };
+                g.CellMouseLeave += delegate
+                {
+                    ClearHoverRow(g, hoverRow);
+                    hoverRow = -1;
+                };
+                g.MouseLeave += delegate
+                {
+                    ClearHoverRow(g, hoverRow);
+                    hoverRow = -1;
+                };
+            }
+
             try
             {
                 System.Reflection.PropertyInfo pi = typeof(DataGridView).GetProperty("DoubleBuffered",
@@ -707,6 +731,13 @@ namespace UwfTeacher
             catch
             {
             }
+        }
+
+        /// <summary>清除表格行 hover 底色（恢复空样式，让斑马纹重新生效）。</summary>
+        private static void ClearHoverRow(DataGridView g, int index)
+        {
+            if (g == null || index < 0 || index >= g.Rows.Count) return;
+            try { g.Rows[index].DefaultCellStyle.BackColor = Color.Empty; } catch { }
         }
 
         /// <summary>ListView 统一配色（日志、清单等）。</summary>
@@ -1325,7 +1356,7 @@ namespace UwfTeacher
             TabStop = false;
             Height = height;
             Width = 1030;
-            Margin = new Padding(0, 0, 0, Ui.SpMd);
+            Margin = new Padding(0, 0, 0, Ui.SpLg);
             Padding = new Padding(0);
 
             Body = new Panel();
@@ -1717,7 +1748,7 @@ namespace UwfTeacher
             if (Selected)
             {
                 Ui.Render.FillRound(g, pill, Ui.T.Radius.Control, Ui.Theme.SidebarSelected);
-                Ui.Render.FillRound(g, new Rectangle(8, Height / 2 - 9, 3, 18), 1, Ui.Accent);
+                Ui.Render.FillRound(g, new Rectangle(8, Height / 2 - 10, 3, 20), 2, Ui.Accent);
             }
             else if (e.State == Ui.UiState.Hover)
             {

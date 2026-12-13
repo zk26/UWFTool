@@ -37,6 +37,7 @@ namespace UwfTeacher
         private Label _pageTitle;
         private Label _pageSub;
         private Label _machineLabel;
+        private int _headerOnline = -1;   // 顶栏在线状态点用的在线台数（-1 = 未取到）
         private Button _btnRefresh;
         private ThemeToggleButton _btnTheme;
         private Panel _topBar;
@@ -159,6 +160,12 @@ namespace UwfTeacher
             side.Paint += delegate(object s, PaintEventArgs e)
             {
                 using (Pen p = new Pen(Ui.Border)) e.Graphics.DrawLine(p, side.Width - 1, 0, side.Width - 1, side.Height);
+                // 品牌区 / 底部版本号各一条极淡分隔线，与主导航分区（Linear 式分区而非靠留白硬分）
+                using (Pen d = new Pen(Ui.Theme.Divider))
+                {
+                    e.Graphics.DrawLine(d, 16, 76, side.Width - 16, 76);
+                    e.Graphics.DrawLine(d, 16, side.Height - 46, side.Width - 16, side.Height - 46);
+                }
             };
             Controls.Add(side);
 
@@ -208,6 +215,17 @@ namespace UwfTeacher
             _topBar.Paint += delegate(object s, PaintEventArgs e)
             {
                 using (Pen p = new Pen(Ui.Border)) e.Graphics.DrawLine(p, 0, _topBar.Height - 1, _topBar.Width, _topBar.Height - 1);
+                // 机器标签前加一个在线状态点：有在线机器为绿，全离线为灰（一眼判断机房健康度）
+                if (_machineLabel != null && _machineLabel.Visible && _headerOnline >= 0)
+                {
+                    System.Drawing.Drawing2D.SmoothingMode old = e.Graphics.SmoothingMode;
+                    e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                    using (SolidBrush b = new SolidBrush(_headerOnline > 0 ? Ui.Green : Ui.MutedLight))
+                    {
+                        e.Graphics.FillEllipse(b, _machineLabel.Left - 12, _machineLabel.Top + 9, 6, 6);
+                    }
+                    e.Graphics.SmoothingMode = old;
+                }
             };
             content.Controls.Add(_topBar);
 
@@ -251,7 +269,6 @@ namespace UwfTeacher
             _topBar.Controls.Add(_machineLabel);
 
             _topBar.Resize += delegate { LayoutTopBar(); };
-
             _pageHost = new Panel();
             _pageHost.Dock = DockStyle.Fill;
             _pageHost.BackColor = Ui.Bg;
@@ -684,6 +701,8 @@ namespace UwfTeacher
         {
             FleetSummary s = FleetSummary.Of(_fleet);
             _machineLabel.Text = "教师机 " + Environment.MachineName + "  ·  在线 " + s.Online + " / " + s.Total + " 台";
+            _headerOnline = s.Online;
+            if (_topBar != null) _topBar.Invalidate();
             LayoutTopBar();
         }
 
