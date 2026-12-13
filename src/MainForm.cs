@@ -164,26 +164,26 @@ namespace UwfTeacher
 
             LogoView logo = new LogoView();
             logo.Size = new Size(28, 28);
-            logo.Location = new Point(20, 20);
+            logo.Location = new Point(16, 18);
             side.Controls.Add(logo);
 
             Label brand = Ui.L("UWFtool", Ui.F12B, Ui.TextColor);
-            brand.Location = new Point(56, 20);
+            brand.Location = new Point(52, 19);
             side.Controls.Add(brand);
 
             Label brandSub = Ui.L("UWF 教师控制台", Ui.F85, Ui.MutedLight);
-            brandSub.Location = new Point(20, 56);
+            brandSub.Location = new Point(16, 54);
             side.Controls.Add(brandSub);
 
             _nav = new NavButton[_pageNames.Length];
-            int navY = 86;
+            int navY = 84;
             navY = AddNavGroup(side, "机房", navY);
             navY = AddNav(side, 0, navY);
             navY = AddNav(side, 1, navY);
-            navY += 10;
+            navY += 12;
             navY = AddNavGroup(side, "母盘", navY);
             navY = AddNav(side, 2, navY);
-            navY += 10;
+            navY += 12;
             navY = AddNavGroup(side, "本机", navY);
             navY = AddNav(side, 3, navY);
             navY = AddNav(side, 4, navY);
@@ -192,7 +192,7 @@ namespace UwfTeacher
             navY = AddNav(side, 7, navY);
 
             Label footer = Ui.L("v" + ShortVersion + " · F5 刷新", Ui.F85, Ui.MutedLight);
-            footer.Location = new Point(20, side.Height - 36);
+            footer.Location = new Point(16, side.Height - 34);
             footer.Anchor = AnchorStyles.Left | AnchorStyles.Bottom;
             side.Controls.Add(footer);
 
@@ -212,11 +212,11 @@ namespace UwfTeacher
             content.Controls.Add(_topBar);
 
             _pageTitle = Ui.L("机房总览", Ui.F15B, Ui.TextColor);
-            _pageTitle.Location = new Point(24, 10);
+            _pageTitle.Location = new Point(24, 11);
             _topBar.Controls.Add(_pageTitle);
 
             _pageSub = Ui.L("", Ui.F85, Ui.Muted);
-            _pageSub.Location = new Point(24, 40);
+            _pageSub.Location = new Point(24, 38);
             _topBar.Controls.Add(_pageSub);
 
             _btnRefresh = Ui.B("刷新  F5");
@@ -299,9 +299,9 @@ namespace UwfTeacher
         private int AddNavGroup(Panel side, string text, int y)
         {
             Label g = Ui.L(text, Ui.F85, Ui.MutedLight);
-            g.Location = new Point(20, y);
+            g.Location = new Point(12, y);
             side.Controls.Add(g);
-            return y + 22;
+            return y + 24;
         }
 
         private int AddNav(Panel side, int index, int y)
@@ -786,7 +786,7 @@ namespace UwfTeacher
             statRow.Controls.Add(_scOverlay, 3, 0);
             stack.Controls.Add(statRow);
 
-            Card actions = new Card("常用操作", 186);
+            Card actions = new Card("常用操作", 194);
             TableLayoutPanel tiles = new TableLayoutPanel();
             tiles.Dock = DockStyle.Fill;
             tiles.ColumnCount = 3;

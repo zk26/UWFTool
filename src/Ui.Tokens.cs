@@ -233,7 +233,7 @@ namespace UwfTeacher
                     X(64, 150, 255),   // PrimaryHover #4096FF
                     X(9, 88, 217),     // PrimaryActive #0958D9
                     X(22, 119, 255),   // Info = Primary
-                    X(245, 247, 250),  // Bg  #F5F7FA
+                    X(242, 244, 248),  // Bg  略深一档，让白卡浮起来（shadcn: canvas 与 card 必须有层次差）
                     X(255, 255, 255),  // Container #FFFFFF
                     X(250, 251, 252),  // ContainerSub #FAFBFC
                     X(228, 233, 240),  // Border #E4E9F0
@@ -245,9 +245,9 @@ namespace UwfTeacher
                     X(0, 180, 42),     // Success #00B42A
                     X(255, 125, 0),    // Warning #FF7D00
                     X(245, 63, 63),    // Danger #F53F3F
-                    X(248, 250, 253),  // Sidebar
-                    X(238, 242, 249),  // SidebarHover
-                    X(230, 238, 250),  // SidebarSelected
+                    X(240, 243, 248),  // Sidebar  比 Bg 再沉一档（Linear：侧栏不抢主内容的注意力）
+                    X(232, 236, 243),  // SidebarHover
+                    X(223, 232, 246),  // SidebarSelected
                     X(71, 85, 110),    // SidebarText
                     X(255, 255, 255),  // InputBg = Container
                     X(235, 243, 255),  // SoftBlue 主色软底
@@ -261,9 +261,9 @@ namespace UwfTeacher
                     X(255, 247, 230),  // TintAmber = SoftAmber
                     X(254, 238, 238),  // TintRed = SoftRed
                     X(79, 70, 229),    // Indigo
-                    X(250, 251, 252),  // GridHeadBg = ContainerSub
+                    X(245, 248, 252),  // GridHeadBg 比 ContainerSub 再深一档，表头形成一条带
                     X(100, 106, 115),  // GridHeadFg = TextSecondary
-                    X(255, 255, 255),  // GridAlt = Container
+                    X(250, 251, 253),  // GridAlt  极淡斑马纹（Stripe：网格线要"融进"背景）
                     X(232, 240, 254),  // GridSel
                     X(239, 242, 245),  // GridLine = Divider
                     X(250, 251, 252)   // RawBg = ContainerSub
@@ -309,7 +309,7 @@ namespace UwfTeacher
                     X(129, 140, 248),  // Indigo
                     X(33, 37, 43),     // GridHeadBg = ContainerSub
                     X(154, 160, 169),  // GridHeadFg = TextSecondary
-                    X(28, 31, 36),     // GridAlt = Container
+                    X(25, 28, 33),     // GridAlt  比 Container 略暗，形成斑马纹
                     X(32, 50, 78),     // GridSel
                     X(40, 45, 52),     // GridLine = Divider
                     X(33, 37, 43)      // RawBg = ContainerSub

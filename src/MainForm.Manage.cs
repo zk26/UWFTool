@@ -373,7 +373,7 @@ namespace UwfTeacher
             stack.Controls.Add(bar);
 
             // ---------------- 磁盘卷：每行 = 盘符 + 保护状态 Pill + 操作按钮 ----------------
-            Card volCard = new Card("磁盘卷保护", 224);
+            Card volCard = new Card("磁盘卷保护", 240);
             _volPill = new Pill("");
             _volPill.Location = new Point(0, 2);
             volCard.Body.Controls.Add(_volPill);

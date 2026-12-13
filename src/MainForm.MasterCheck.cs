@@ -53,7 +53,7 @@ namespace UwfTeacher
             bar.Tag = "wide";
             bar.Margin = new Padding(0, 0, 0, 12);
 
-            _mcSummary = Ui.L("尚未检测", Ui.F12B, Ui.TextColor);
+            _mcSummary = Ui.L("尚未检测", Ui.F10B, Ui.TextColor);
             _mcSummary.Location = new Point(0, 2);
             bar.Controls.Add(_mcSummary);
 
@@ -76,7 +76,8 @@ namespace UwfTeacher
             _mcRunBtn.Click += delegate { RunMasterCheck(); };
             ops.Controls.Add(_mcRunBtn);
 
-            _mcFixBtn = Ui.B("一键修复", true);
+            // 单一主操作原则：只有「一键检测」是 Primary，「一键修复」降为次要按钮（Linear / shadcn 都只给一个视觉锚点）
+            _mcFixBtn = Ui.B("一键修复");
             _mcFixBtn.Width = 96;
             _mcFixBtn.Height = 36;
             _mcFixBtn.Margin = new Padding(0, 16, 16, 0);

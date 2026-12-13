@@ -575,20 +575,48 @@ namespace UwfTeacher
             f.Dock = DockStyle.Fill;
             f.FlowDirection = FlowDirection.TopDown;
             f.WrapContents = false;
-            f.AutoScroll = true;
+            f.AutoScroll = false;
             f.Padding = new Padding(SpXxl, SpXxl, SpXxl, SpXxl);
             f.BackColor = Bg;
-            f.Resize += delegate
+            EventHandler relayout = delegate { LayoutStack(f); };
+            f.Resize += relayout;
+            f.ControlAdded += delegate { LayoutStack(f); };
+            f.ControlRemoved += delegate { LayoutStack(f); };
+            f.ControlAdded += delegate(object s, ControlEventArgs e) { e.Control.VisibleChanged += relayout; };
+            return f;
+        }
+
+        /// <summary>
+        /// 页面栈统一排版：内容不足一屏时关闭滚动条（避免"没内容也能滚"的廉价感），
+        /// 超出时才开启；同时把卡片铺满内容宽度。
+        /// </summary>
+        private static void LayoutStack(FlowLayoutPanel f)
+        {
+            if (f == null || f.IsDisposed) return;
+            if (Convert.ToString(f.Tag) == "relayout") return;   // 防 AutoScroll 切换引发的重入
+            f.Tag = "relayout";
+            try
             {
+                int total = f.Padding.Vertical;
+                foreach (Control c in f.Controls)
+                {
+                    if (c.Visible) total += c.Height + c.Margin.Vertical;
+                }
+                bool need = total > f.ClientSize.Height + 2;
+                if (f.AutoScroll != need) f.AutoScroll = need;
+
                 int w = f.ClientSize.Width - f.Padding.Horizontal - 2;
-                if (f.VerticalScroll.Visible) w -= SystemInformation.VerticalScrollBarWidth;
+                if (f.AutoScroll && f.VerticalScroll.Visible) w -= SystemInformation.VerticalScrollBarWidth;
                 if (w < 320) w = 320;
                 foreach (Control c in f.Controls)
                 {
                     if (c is Card || c is StepRow || Convert.ToString(c.Tag) == "wide") c.Width = w;
                 }
-            };
-            return f;
+            }
+            finally
+            {
+                f.Tag = null;
+            }
         }
 
         public static FlowLayoutPanel Row()
@@ -642,7 +670,7 @@ namespace UwfTeacher
             g.AllowUserToResizeRows = false;
             g.EnableHeadersVisualStyles = false;
             g.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.None;
-            g.ColumnHeadersHeight = 38;
+            g.ColumnHeadersHeight = 36;
             g.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
 
             Color headBg = GridHeadBg;
@@ -1302,8 +1330,8 @@ namespace UwfTeacher
 
             Body = new Panel();
             Body.BackColor = Ui.CardBg;
-            Body.Location = new Point(Ui.SpXl, string.IsNullOrEmpty(title) ? 18 : 46);
-            Body.Size = new Size(Width - Ui.SpXl * 2, Height - Body.Location.Y - 16);
+            Body.Location = new Point(Ui.SpLg, string.IsNullOrEmpty(title) ? 16 : 50);
+            Body.Size = new Size(Width - Ui.SpLg * 2, Height - Body.Location.Y - 16);
             Body.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom;
             Body.Resize += delegate
             {
@@ -1357,10 +1385,11 @@ namespace UwfTeacher
 
             if (!string.IsNullOrEmpty(Title))
             {
-                Ui.Render.Text(g, Title, Ui.T.Font.H2, new Point(Ui.SpXl, 13), Ui.Theme.Text, Ui.Render.TextLeft);
+                // 标题区 50px：文字基线与分隔线之间留足呼吸，分隔线用 Divider 弱化（Linear 降噪）
+                Ui.Render.Text(g, Title, Ui.T.Font.H2, new Point(Ui.SpLg, 15), Ui.Theme.Text, Ui.Render.TextLeft);
                 using (Pen p = new Pen(Ui.Theme.Divider))
                 {
-                    g.DrawLine(p, Ui.SpXl, 42, Width - Ui.SpXl, 42);
+                    g.DrawLine(p, Ui.SpLg, 46, Width - Ui.SpLg, 46);
                 }
             }
         }
@@ -1428,17 +1457,22 @@ namespace UwfTeacher
                 unitW = Ui.Render.Measure(Unit, Ui.T.Font.Caption,
                     new Size(int.MaxValue, int.MaxValue), Ui.Render.TextCenter).Width;
             }
+            // 数值左对齐、单位紧跟其后（Stripe 式仪表盘：数字与标题同起点，扫读更顺）
             int valueX = Ui.SpLg;
-            int valueW = Width - valueX - Ui.SpLg - unitW - (unitW > 0 ? Ui.T.Space.Xs : 0);
+            int valueW = Width - valueX - Ui.SpLg;
             if (valueW < 10) valueW = 10;
             Rectangle valueRect = new Rectangle(valueX, valueY, valueW, valueH);
-            TextFormatFlags vf = TextFormatFlags.Right | TextFormatFlags.VerticalCenter |
+            TextFormatFlags vf = TextFormatFlags.Left | TextFormatFlags.VerticalCenter |
                                  TextFormatFlags.NoPadding | TextFormatFlags.SingleLine;
             Ui.Render.Text(g, Value, valueFont, valueRect, ValueColor, vf);
             if (unitW > 0)
             {
-                Rectangle unitRect = new Rectangle(valueRect.Right + Ui.T.Space.Xs, valueY + (compact ? 4 : 6),
-                    unitW, valueH);
+                int vw = Ui.Render.Measure(Value, valueFont,
+                    new Size(int.MaxValue, int.MaxValue),
+                    TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width;
+                int ux = valueX + vw + Ui.T.Space.Xs;
+                if (ux + unitW > Width - Ui.SpLg) ux = Width - Ui.SpLg - unitW;
+                Rectangle unitRect = new Rectangle(ux, valueY + (compact ? 4 : 6), unitW, valueH);
                 Ui.Render.Text(g, Unit, Ui.T.Font.Caption, unitRect, Ui.Theme.TextSecondary,
                                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding |
                                TextFormatFlags.SingleLine);
@@ -1694,10 +1728,12 @@ namespace UwfTeacher
             {
                 Color iconColor = Selected ? Ui.Accent
                     : (e.State == Ui.UiState.Hover ? Ui.Theme.Text : Ui.Theme.SidebarText);
+                // 图标 10..26，文字从 34 起 → 间距 8（规格 Space.Sm），不再贴在一起
                 Ui.Render.Icon(g, Icon, new Rectangle(10, Height / 2 - 8, 16, 16), iconColor);
             }
 
-            Ui.Render.Text(g, Text, Font, new Rectangle(28, 0, Width - 36, Height),
+            int textX = Icon != UiIcon.None ? 34 : 20;
+            Ui.Render.Text(g, Text, Font, new Rectangle(textX, 0, Width - textX - 8, Height),
                            Selected ? Ui.Accent : (e.State == Ui.UiState.Hover ? Ui.Theme.Text : Ui.Theme.SidebarText),
                            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding |
                            TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
