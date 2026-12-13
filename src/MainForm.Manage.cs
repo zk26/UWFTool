@@ -21,6 +21,7 @@ namespace UwfTeacher
         private NumericUpDown _ovlDiskCrit;
         private Label _ovlUsage;
         private Label _volHint;
+        private UiEmptyState _volEmpty;
         private Label _exSummary;
         private Pill _volPill;
         private FlowLayoutPanel _volRows;
@@ -394,6 +395,15 @@ namespace UwfTeacher
             _volHint.Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
             volCard.Body.Controls.Add(_volHint);
 
+            // 无卷信息时的空状态（skill R4 推广）：图标 + 主副文字居中，替代一行灰字
+            _volEmpty = new UiEmptyState(UiIcon.Database, "没有读取到磁盘卷信息",
+                                         "可能是权限不足，或本机尚未启用 UWF");
+            _volEmpty.Size = volCard.Body.ClientSize;
+            _volEmpty.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+            _volEmpty.Visible = false;
+            volCard.Body.Controls.Add(_volEmpty);
+            _volEmpty.BringToFront();
+
             // _volList 仍是唯一数据源（保护勾选状态），保持原有读写逻辑不变；界面改用自绘行展示
             _volList = new CheckedListBox();
             _volList.Visible = false;
@@ -701,10 +711,19 @@ namespace UwfTeacher
             }
             else
             {
-                if (_state.Volumes.Count == 0)
-                    _volHint.Text = "没有读取到磁盘卷信息：可能是权限不足，或本机尚未启用 UWF。";
-                else
-                    _volHint.Text = "点行内「保护 / 取消保护」= 重启后是否受保护；系统盘（C:）必须保护，数据盘可留给学生作业。";
+                // 空态切换（skill R4）：无卷信息 → 空状态组件占位；有卷 → 行列表 + 底部操作提示
+                bool noVolume = _state.Volumes.Count == 0;
+                if (_volEmpty != null) _volEmpty.Visible = noVolume;
+                if (_volRows != null) _volRows.Visible = !noVolume;
+                if (_volHint != null) _volHint.Visible = !noVolume;
+                if (noVolume)
+                {
+                    if (_volPill != null)
+                        _volPill.Update("未启用", Ui.Muted, Ui.SoftGray, Ui.MutedLight,
+                                        TextRenderer.MeasureText("未启用", Ui.F9B).Width + 34);
+                    return;
+                }
+                _volHint.Text = "点行内「保护 / 取消保护」= 重启后是否受保护；系统盘（C:）必须保护，数据盘可留给学生作业。";
                 _volHint.ForeColor = Ui.Muted;
                 if (_volPill != null)
                 {
