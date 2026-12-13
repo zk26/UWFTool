@@ -61,8 +61,8 @@ namespace UwfTeacher
 
             Button refreshEx = Ui.B("刷新");
             refreshEx.Width = 84;
-            refreshEx.Height = 32;
-            refreshEx.Location = new Point(bar.Body.ClientSize.Width - 144 - 8 - 84, 5);
+            refreshEx.Height = 36;
+            refreshEx.Location = new Point(bar.Body.ClientSize.Width - 144 - 8 - 84, 3);
             refreshEx.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             refreshEx.Click += delegate { ReloadState(true); };
             bar.Body.Controls.Add(refreshEx);
@@ -373,7 +373,7 @@ namespace UwfTeacher
             stack.Controls.Add(bar);
 
             // ---------------- 磁盘卷：每行 = 盘符 + 保护状态 Pill + 操作按钮 ----------------
-            Card volCard = new Card("磁盘卷保护", 322);
+            Card volCard = new Card("磁盘卷保护", 224);
             _volPill = new Pill("");
             _volPill.Location = new Point(0, 2);
             volCard.Body.Controls.Add(_volPill);

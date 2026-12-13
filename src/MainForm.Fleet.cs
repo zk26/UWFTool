@@ -49,7 +49,7 @@ namespace UwfTeacher
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, 96));   // 统计（一行）
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, 46));   // 批量 / 筛选
             root.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));  // 表格
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 148));  // 详情
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 164));  // 详情
             page.Controls.Add(root);
 
             // 动作栏：左边一行状态摘要，右边主操作按钮
@@ -280,7 +280,7 @@ namespace UwfTeacher
             _grid.Columns.Add(TextCol("group", "分组", 52, true));
             _grid.Columns.Add(TextCol("status", "状态", 82, true));
             _grid.Columns.Add(TextCol("protect", "保护", 78, true));
-            _grid.Columns.Add(TextCol("maint", "暂停还原", 66, true));
+            _grid.Columns.Add(TextCol("maint", "暂停还原", 78, true));
             _grid.Columns.Add(TextCol("pending", "待重启", 56, true));
             _grid.Columns.Add(TextCol("usage", "缓存", 76, true));
             _grid.Columns.Add(TextCol("transport", "通道", 46, true));

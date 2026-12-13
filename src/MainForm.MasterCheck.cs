@@ -271,7 +271,7 @@ namespace UwfTeacher
         {
             int w = TextRenderer.MeasureText(text, Ui.F9B).Width + 36;
             if (w < 90) w = 90;
-            if (w > 150) w = 150;
+            if (w > 240) w = 240;
             p.Update(text, fg, bg, dot, w);
         }
 

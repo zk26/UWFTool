@@ -37,7 +37,9 @@ namespace UwfTeacher
             _bannerCard.Body.Controls.Add(_bannerTitle);
             _bannerText = Ui.Wrap("", Ui.F85, Ui.Muted);
             _bannerText.Location = new Point(0, 26);
-            _bannerText.Size = new Size(760, 16);
+            _bannerText.Size = new Size(560, 16);
+            _bannerText.Tag = null;                     // 不做全宽拉伸：右边给「开始安装」按钮留位，避免文字被盖
+            _bannerText.Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top;
             _bannerCard.Body.Controls.Add(_bannerText);
 
             _btnInstall = Ui.B("开始安装", true);

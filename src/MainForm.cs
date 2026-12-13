@@ -288,7 +288,7 @@ namespace UwfTeacher
             if (_topBar == null) return;
             int right = _topBar.Width - 24;
             _btnRefresh.Location = new Point(right - _btnRefresh.Width, 16);
-            if (_btnTheme != null) _btnTheme.Location = new Point(_btnRefresh.Left - 44, 15);
+            if (_btnTheme != null) _btnTheme.Location = new Point(_btnRefresh.Left - 56, 15);
             int x = (_btnTheme != null ? _btnTheme.Left : _btnRefresh.Left) - 18;
             int labelWidth = Math.Min(280, Math.Max(0, x - 360));
             _machineLabel.Visible = labelWidth >= 120;
@@ -717,6 +717,8 @@ namespace UwfTeacher
             _missingText = Ui.Wrap("", Ui.F85, Ui.Muted);
             _missingText.Location = new Point(200, 32);
             _missingText.Size = new Size(560, 34);
+            _missingText.Tag = null;                    // 不做全宽拉伸：右边留出按钮区，避免文字压到边缘
+            _missingText.Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top;
             _cardMissing.Body.Controls.Add(_missingText);
             _cardMissing.Visible = false;
             stack.Controls.Add(_cardMissing);
@@ -747,8 +749,8 @@ namespace UwfTeacher
             TableLayoutPanel statRow = new TableLayoutPanel();
             statRow.ColumnCount = 4;
             statRow.RowCount = 1;
-            statRow.Height = 112;
-            statRow.Margin = new Padding(0, 0, 0, 16);
+            statRow.Height = 104;
+            statRow.Margin = new Padding(0, 0, 0, 12);
             statRow.BackColor = Color.Transparent;
             statRow.Tag = "wide";
             for (int i = 0; i < 4; i++) statRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25f));
@@ -784,7 +786,7 @@ namespace UwfTeacher
             statRow.Controls.Add(_scOverlay, 3, 0);
             stack.Controls.Add(statRow);
 
-            Card actions = new Card("常用操作", 192);
+            Card actions = new Card("常用操作", 186);
             TableLayoutPanel tiles = new TableLayoutPanel();
             tiles.Dock = DockStyle.Fill;
             tiles.ColumnCount = 3;
@@ -792,7 +794,7 @@ namespace UwfTeacher
             tiles.BackColor = Ui.CardBg;
             tiles.Margin = new Padding(0);
             for (int i = 0; i < 3; i++) tiles.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.333f));
-            for (int i = 0; i < 2; i++) tiles.RowStyles.Add(new RowStyle(SizeType.Absolute, 68));
+            for (int i = 0; i < 2; i++) tiles.RowStyles.Add(new RowStyle(SizeType.Absolute, 62));
             actions.Body.Controls.Add(tiles);
 
             Panel[] tiles6 = new Panel[6];
@@ -824,7 +826,7 @@ namespace UwfTeacher
             }
             stack.Controls.Add(actions);
 
-            Card rawCard = new Card("配置详情", 272);
+            Card rawCard = new Card("配置详情", 210);
             TableLayoutPanel rawLayout = new TableLayoutPanel();
             rawLayout.Dock = DockStyle.Fill;
             rawLayout.Margin = new Padding(0);

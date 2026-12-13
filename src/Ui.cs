@@ -425,6 +425,13 @@ namespace UwfTeacher
             b.FlatAppearance.BorderSize = 1;
             b.UseVisualStyleBackColor = false;
             b.Cursor = Cursors.Hand;
+            // 防截断：文字测量宽度 + 内距，显式 Width 再窄也不会把文字裁掉（弹窗长文案按钮通用）
+            if (!string.IsNullOrEmpty(b.Text))
+            {
+                int need = TextRenderer.MeasureText(b.Text, b.Font, new Size(int.MaxValue, int.MaxValue),
+                              TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width + T.Space.Xl;
+                if (b.MinimumSize.Width < need) b.MinimumSize = new Size(need, 0);
+            }
             switch (kind)
             {
                 case ButtonKind.Primary:
@@ -1302,7 +1309,7 @@ namespace UwfTeacher
             {
                 foreach (Control c in Body.Controls)
                 {
-                    if (Convert.ToString(c.Tag) == "fillw") c.Width = Body.ClientSize.Width;
+                    if (Convert.ToString(c.Tag) == "fillw") c.Width = Body.ClientSize.Width - c.Left;
                 }
             };
             Controls.Add(Body);
