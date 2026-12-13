@@ -33,6 +33,7 @@ namespace UwfTeacher
 
         public ProtectDialog(UwfState state, AppSettings settings)
         {
+            AutoScaleMode = AutoScaleMode.Dpi;
             Text = "启用保护 · 设置保护层";
             Font = Ui.F9;
             FormBorderStyle = FormBorderStyle.FixedDialog;

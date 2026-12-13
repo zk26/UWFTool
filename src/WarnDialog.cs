@@ -17,6 +17,7 @@ namespace UwfTeacher
 
         private WarnDialog(string title, string headline, string body, string ackText, string okText, bool danger)
         {
+            AutoScaleMode = AutoScaleMode.Dpi;
             Text = title;
             Font = Ui.F9;
             FormBorderStyle = FormBorderStyle.FixedDialog;

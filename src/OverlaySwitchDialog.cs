@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Windows.Forms;
 
@@ -18,6 +18,7 @@ namespace UwfTeacher
                                    int ramSize, int ramWarn, int ramCrit,
                                    int diskSize, int diskWarn, int diskCrit)
         {
+            AutoScaleMode = AutoScaleMode.Dpi;
             Text = "切换缓存生效类型";
             Font = Ui.F9;
             FormBorderStyle = FormBorderStyle.FixedDialog;

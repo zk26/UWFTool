@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -18,7 +18,7 @@ namespace UwfTeacher
         };
         private readonly string[] _pageHints =
         {
-            "选中机器后直接批量操作：安装 / 卸载软件、暂停 / 恢复还原、重启", 
+            "选中机器后直接批量操作：安装 / 卸载软件、暂停 / 恢复还原、重启",
             "添加 / 导入 / 扫描学生机，统一连接账号",
             "做母盘前检测 WMI / SMB 放行",
             "本机 UWF 状态与常用操作",
@@ -26,6 +26,11 @@ namespace UwfTeacher
             "文件、目录、注册表排除",
             "受保护卷与缓存设置",
             "操作记录与诊断"
+        };
+        private readonly UiIcon[] _pageIcons =
+        {
+            UiIcon.Monitor, UiIcon.Fleet, UiIcon.Shield, UiIcon.Home,
+            UiIcon.Wrench, UiIcon.Settings, UiIcon.Database, UiIcon.Log
         };
 
         private Panel _pageHost;
@@ -68,6 +73,7 @@ namespace UwfTeacher
 
         public MainForm()
         {
+            AutoScaleMode = AutoScaleMode.Dpi;
             Text = "UWFtool · UWF 远程管理";
             Font = Ui.F9;
             StartPosition = FormStartPosition.CenterScreen;
@@ -300,7 +306,7 @@ namespace UwfTeacher
 
         private int AddNav(Panel side, int index, int y)
         {
-            NavButton b = new NavButton(_pageNames[index]);
+            NavButton b = new NavButton(_pageNames[index], _pageIcons[index]);
             b.Location = new Point(0, y);
             b.Width = side.Width;
             b.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
@@ -742,7 +748,7 @@ namespace UwfTeacher
             statRow.ColumnCount = 4;
             statRow.RowCount = 1;
             statRow.Height = 112;
-            statRow.Margin = new Padding(0, 0, 0, 14);
+            statRow.Margin = new Padding(0, 0, 0, 16);
             statRow.BackColor = Color.Transparent;
             statRow.Tag = "wide";
             for (int i = 0; i < 4; i++) statRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25f));
@@ -813,7 +819,7 @@ namespace UwfTeacher
             {
                 Panel tile = tiles6[i];
                 tile.Dock = DockStyle.Fill;
-                tile.Margin = new Padding(0, 0, 12, 10);
+                tile.Margin = new Padding(0, 0, 12, 12);
                 tiles.Controls.Add(tile, i % 3, i / 3);
             }
             stack.Controls.Add(actions);

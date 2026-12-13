@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
@@ -58,7 +58,7 @@ namespace UwfTeacher
             _invUser = new TextBox();
             Ui.StyleInput(_invUser);
             _invUser.Width = 150;
-            _invUser.Margin = new Padding(0, 19, 18, 0);
+            _invUser.Margin = new Padding(0, 20, 16, 0);
             credRow.Controls.Add(_invUser);
 
             Label pl = Ui.L("密码", Ui.F85, Ui.Muted);
@@ -68,7 +68,7 @@ namespace UwfTeacher
             Ui.StyleInput(_invPass);
             _invPass.UseSystemPasswordChar = true;
             _invPass.Width = 140;
-            _invPass.Margin = new Padding(0, 19, 18, 0);
+            _invPass.Margin = new Padding(0, 20, 16, 0);
             credRow.Controls.Add(_invPass);
 
             Label nl = Ui.L("并发数", Ui.F85, Ui.Muted);
@@ -80,13 +80,13 @@ namespace UwfTeacher
             _invParallel.Value = 12;
             _invParallel.Font = Ui.F9;
             _invParallel.Width = 64;
-            _invParallel.Margin = new Padding(0, 19, 18, 0);
+            _invParallel.Margin = new Padding(0, 20, 16, 0);
             credRow.Controls.Add(_invParallel);
 
             Button save = Ui.B("保存账号", true);
             save.Width = 92;
             save.Height = 32;
-            save.Margin = new Padding(0, 16, 18, 0);
+            save.Margin = new Padding(0, 16, 16, 0);
             save.Click += delegate
             {
                 _settings.User = (_invUser.Text ?? "").Trim();
@@ -128,20 +128,20 @@ namespace UwfTeacher
             bar2.BackColor = Ui.Bg;
 
             Label hint = Ui.L("双击行可编辑分组与备注", Ui.F85, Ui.Muted);
-            hint.Margin = new Padding(0, 10, 24, 0);
+            hint.Margin = new Padding(0, 12, 24, 0);
             bar2.Controls.Add(hint);
 
             Button check = Ui.B("连接体检");
             check.Width = 76;
             check.Height = 32;
-            check.Margin = new Padding(0, 0, 10, 0);
+            check.Margin = new Padding(0, 0, 12, 0);
             check.Click += delegate { DiagnoseChecked(); };
             bar2.Controls.Add(check);
 
             Button diagAll = Ui.B("全部体检");
             diagAll.Width = 76;
             diagAll.Height = 32;
-            diagAll.Margin = new Padding(0, 0, 10, 0);
+            diagAll.Margin = new Padding(0, 0, 12, 0);
             diagAll.Click += delegate { DiagnoseMachines(new List<Machine>(_fleet)); };
             bar2.Controls.Add(diagAll);
 
@@ -165,28 +165,28 @@ namespace UwfTeacher
             Button add = Ui.B("手动添加…", true);
             add.Width = 92;
             add.Height = 36;
-            add.Margin = new Padding(0, 6, 10, 0);
+            add.Margin = new Padding(0, 8, 12, 0);
             add.Click += delegate { AddMachines(); };
             bar1.Controls.Add(add);
 
             Button addRange = Ui.B("按编号添加");
             addRange.Width = 84;
             addRange.Height = 32;
-            addRange.Margin = new Padding(0, 8, 10, 0);
+            addRange.Margin = new Padding(0, 8, 12, 0);
             addRange.Click += delegate { AddMachineRange(); };
             bar1.Controls.Add(addRange);
 
             Button import = Ui.B("从文件导入");
             import.Width = 84;
             import.Height = 32;
-            import.Margin = new Padding(0, 8, 10, 0);
+            import.Margin = new Padding(0, 8, 12, 0);
             import.Click += delegate { ImportMachines(); };
             bar1.Controls.Add(import);
 
             Button scan = Ui.B("扫描网段");
             scan.Width = 76;
             scan.Height = 32;
-            scan.Margin = new Padding(0, 8, 10, 0);
+            scan.Margin = new Padding(0, 8, 12, 0);
             scan.Click += delegate { ScanSubnet(); };
             bar1.Controls.Add(scan);
 
@@ -206,7 +206,7 @@ namespace UwfTeacher
             Button del = Ui.Danger("删除所选");
             del.Width = 76;
             del.Height = 32;
-            del.Margin = new Padding(0, 8, 10, 0);
+            del.Margin = new Padding(0, 8, 12, 0);
             del.Click += delegate { DeleteSelectedMachines(); };
             bar1.Controls.Add(del);
 

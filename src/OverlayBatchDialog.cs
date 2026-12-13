@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Windows.Forms;
 
@@ -22,6 +22,7 @@ namespace UwfTeacher
 
         public OverlayBatchDialog(int machineCount, string refName, int curMax, int curWarn, int curCrit, int curType)
         {
+            AutoScaleMode = AutoScaleMode.Dpi;
             Text = "批量设置保护层（缓存）";
             Font = Ui.F9;
             FormBorderStyle = FormBorderStyle.FixedDialog;

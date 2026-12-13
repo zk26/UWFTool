@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Threading;
@@ -14,8 +14,8 @@ namespace UwfTeacher
         {
             public string Name;
             public string Category;
-            public Label Icon;
-            public Label Status;
+            public UiIconView Icon;
+            public Pill Status;
             public Button Fix;
         }
 
@@ -72,21 +72,21 @@ namespace UwfTeacher
             _mcRunBtn = Ui.B("一键检测", true);
             _mcRunBtn.Width = 96;
             _mcRunBtn.Height = 36;
-            _mcRunBtn.Margin = new Padding(0, 14, 10, 0);
+            _mcRunBtn.Margin = new Padding(0, 16, 12, 0);
             _mcRunBtn.Click += delegate { RunMasterCheck(); };
             ops.Controls.Add(_mcRunBtn);
 
             _mcFixBtn = Ui.B("一键修复", true);
             _mcFixBtn.Width = 96;
             _mcFixBtn.Height = 36;
-            _mcFixBtn.Margin = new Padding(0, 14, 18, 0);
+            _mcFixBtn.Margin = new Padding(0, 16, 16, 0);
             _mcFixBtn.Click += delegate { FixMasterRelease(); };
             ops.Controls.Add(_mcFixBtn);
 
             Button gen = Ui.Ghost("生成准备脚本");
             gen.Width = 116;
             gen.Height = 32;
-            gen.Margin = new Padding(0, 16, 10, 0);
+            gen.Margin = new Padding(0, 16, 12, 0);
             gen.Click += delegate { SavePrepScript(); };
             _mcTip.SetToolTip(gen, "生成「启用远程管理.cmd」，学生机以管理员身份运行一次");
             ops.Controls.Add(gen);
@@ -221,9 +221,8 @@ namespace UwfTeacher
             _mcList.RowCount++;
             _mcList.RowStyles.Add(new RowStyle(SizeType.Absolute, 38));
 
-            Label icon = Ui.L("…", Ui.F11B, Ui.MutedLight);
+            UiIconView icon = new UiIconView(UiIcon.Dot, 18);
             icon.Dock = DockStyle.Fill;
-            icon.TextAlign = ContentAlignment.MiddleCenter;
             _mcList.Controls.Add(icon, 0, row);
 
             Label nm = Ui.L(item.Name, Ui.F9B, Ui.TextColor);
@@ -239,13 +238,13 @@ namespace UwfTeacher
             _mcList.Controls.Add(ds, 2, row);
 
             Pill st = new Pill("待检测");
-            st.Margin = new Padding(2, 6, 2, 0);
+            st.Margin = new Padding(4, 8, 4, 0);
             _mcList.Controls.Add(st, 3, row);
 
             Button fix = Ui.Ghost("修复");
             fix.Width = 56;
             fix.Height = 24;
-            fix.Margin = new Padding(0, 7, 0, 0);
+            fix.Margin = new Padding(0, 8, 0, 0);
             fix.Visible = false;
             fix.Click += delegate { FixMasterRelease(); };
             _mcList.Controls.Add(fix, 4, row);
@@ -280,8 +279,8 @@ namespace UwfTeacher
         {
             foreach (MasterCheckRow r in _mcRows)
             {
-                r.Icon.Text = "…";
-                r.Icon.ForeColor = Ui.MutedLight;
+                r.Icon.SetIcon(UiIcon.Dot);
+                r.Icon.SetColor(Ui.MutedLight);
                 Pill p = r.Status as Pill;
                 if (p != null) SetCheckPill(p, "待检测", Ui.Muted, Ui.SoftGray, Ui.MutedLight);
                 r.Fix.Visible = false;
@@ -296,24 +295,24 @@ namespace UwfTeacher
                 Pill p = r.Status as Pill;
                 if (result.Ok)
                 {
-                    r.Icon.Text = "✓";
-                    r.Icon.ForeColor = Ui.Green;
+                    r.Icon.SetIcon(UiIcon.Check);
+                    r.Icon.SetColor(Ui.Green);
                     if (p != null)
                         SetCheckPill(p, result.Required ? "已放行" : "已就绪", Ui.Green, Ui.SoftGreen, Ui.Green);
                     r.Fix.Visible = false;
                 }
                 else if (result.Required)
                 {
-                    r.Icon.Text = "×";
-                    r.Icon.ForeColor = Ui.Red;
+                    r.Icon.SetIcon(UiIcon.Close);
+                    r.Icon.SetColor(Ui.Red);
                     if (p != null)
                         SetCheckPill(p, Ui.Short(result.Message, 16), Ui.Red, Ui.SoftRed, Ui.Red);
                     r.Fix.Visible = true;
                 }
                 else
                 {
-                    r.Icon.Text = "!";
-                    r.Icon.ForeColor = Ui.Amber;
+                    r.Icon.SetIcon(UiIcon.Warning);
+                    r.Icon.SetColor(Ui.Amber);
                     if (p != null)
                         SetCheckPill(p, Ui.Short(result.Message, 16), Ui.Amber, Ui.SoftAmber, Ui.Amber);
                     r.Fix.Visible = true;

@@ -612,7 +612,7 @@ namespace UwfTeacher
             row.Fill = Ui.SoftGray;
             row.BorderColor = Ui.Border;
             row.Height = 42;
-            row.Margin = new Padding(0, 0, 0, 6);
+            row.Margin = new Padding(0, 0, 0, 8);
 
             Label letter = Ui.L(v.Letter.Length > 0 ? v.Letter : "(无盘符)", Ui.F10B, Ui.TextColor);
             letter.Location = new Point(14, 11);

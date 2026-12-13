@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Text;
@@ -79,6 +79,7 @@ namespace UwfTeacher
 
         public RemoteUninstallForm(List<Machine> machines, AppSettings settings, Func<Machine, RemoteTarget> targetFactory)
         {
+            AutoScaleMode = AutoScaleMode.Dpi;
             _candidates = new List<Machine>(machines);
             _settings = settings;
             _targetFactory = targetFactory;
@@ -95,7 +96,7 @@ namespace UwfTeacher
             root.Dock = DockStyle.Fill;
             root.ColumnCount = 1;
             root.RowCount = 6;
-            root.Padding = new Padding(20, 14, 20, 10);
+            root.Padding = new Padding(20, 16, 20, 12);
             root.BackColor = Ui.Bg;
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));   // 标题 + 一行说明
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, 142));  // 目标机器
@@ -221,7 +222,7 @@ namespace UwfTeacher
             logPanel.Dock = DockStyle.Fill;
             logPanel.Margin = new Padding(0, 0, 0, 12);
             logPanel.Size = new Size(960, 88);
-            logPanel.Padding = new Padding(12, 8, 12, 10);
+            logPanel.Padding = new Padding(12, 8, 12, 12);
             _log = new TextBox();
             _log.Multiline = true;
             _log.ReadOnly = true;

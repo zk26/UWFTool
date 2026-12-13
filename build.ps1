@@ -43,9 +43,6 @@ $files = Get-ChildItem -Path $src -Filter *.cs | ForEach-Object { $_.FullName }
 $cskin = Join-Path $root 'lib\CSkin\CSkin.dll'
 if (-not (Test-Path $cskin)) { throw "找不到 $cskin" }
 
-$antdUI = Join-Path $root 'lib\AntdUI\AntdUI.dll'
-if (-not (Test-Path $antdUI)) { throw "找不到 $antdUI" }
-
 $cscArgs = @(
     '/nologo',
     '/target:winexe',
@@ -60,8 +57,7 @@ $cscArgs = @(
     '/r:System.Windows.Forms.dll',
     '/r:System.Management.dll',
     '/r:System.ServiceProcess.dll',
-    "/r:$cskin",
-    "/r:$antdUI"
+    "/r:$cskin"
 ) + $files
 
 $icon = Join-Path $root 'assets\app.ico'
@@ -75,7 +71,7 @@ if (Test-Path -LiteralPath $logoRes) { $cscArgs = @("/resource:$logoRes,logo.png
 & $csc $cscArgs
 if ($LASTEXITCODE -ne 0) { throw "编译失败，退出码 $LASTEXITCODE" }
 
-# CSkin / AntdUI 是外部控件库，随 exe 一起分发
+# CSkin 是外部控件库，随 exe 一起分发（AntdUI 已收编为自绘 UiToast，不再引用）
 # 程序正在运行时目标文件会被占用：大小一致就跳过复制，避免整个编译白白失败
 $distSkin = Join-Path $dist 'CSkin.dll'
 $needSkin = $true
@@ -83,13 +79,6 @@ if (Test-Path $distSkin) {
     if ((Get-Item $distSkin).Length -eq (Get-Item $cskin).Length) { $needSkin = $false }
 }
 if ($needSkin) { Copy-Item $cskin $distSkin -Force }
-
-$distAntd = Join-Path $dist 'AntdUI.dll'
-$needAntd = $true
-if (Test-Path $distAntd) {
-    if ((Get-Item $distAntd).Length -eq (Get-Item $antdUI).Length) { $needAntd = $false }
-}
-if ($needAntd) { Copy-Item $antdUI $distAntd -Force }
 
 # ---------------------------------------------------------------- 签名
 # 目标：UAC 上显示发布者「小可」，而不是“未知发布者”。
@@ -157,7 +146,7 @@ if ($check.Status -ne 'Valid') {
 }
 
 Write-Host "已生成：$out"
-Get-Item $out, $distSkin, $distAntd, $cerPath | Select-Object Name, Length, LastWriteTime | Format-List
+Get-Item $out, $distSkin, $cerPath | Select-Object Name, Length, LastWriteTime | Format-List
 
 # ---------------------------------------------------------------- 打包（可选）
 if ($Package) {
@@ -168,7 +157,6 @@ if ($Package) {
     New-Item -ItemType Directory -Force -Path $pkg | Out-Null
     Copy-Item $out (Join-Path $pkg 'UWFtool.exe') -Force
     Copy-Item $distSkin (Join-Path $pkg 'CSkin.dll') -Force
-    Copy-Item $distAntd (Join-Path $pkg 'AntdUI.dll') -Force
     Copy-Item $cerPath (Join-Path $pkg 'UWFtool.cer') -Force
     foreach ($doc in @('README.md', '快速上手.txt')) {
         $p = Join-Path $root $doc

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -7,7 +7,7 @@ using System.Windows.Forms;
 
 namespace UwfTeacher
 {
-    public static class Ui
+    public static partial class Ui
     {
         /// <summary>
         /// 递归开启整棵控件树的双缓冲。TableLayoutPanel / FlowLayoutPanel / 透明标签层层叠加再配自绘时，
@@ -31,7 +31,7 @@ namespace UwfTeacher
         // 运行期可切换：调用 SetTheme(bool)。静态属性保证各处读到的是当前主题色。
         // 色值参考 Ant Design 色彩算法 + Linear/Vercel 暗色设计 token。
         private static Color _bg, _cardBg, _border, _borderStrong, _textColor, _muted, _mutedLight;
-        private static Color _accent, _accentDark, _accentSoft, _green, _amber, _red;
+        private static Color _accent, _accentHover, _accentDark, _accentSoft, _green, _amber, _red;
         private static Color _sidebar, _sidebarHover, _sidebarSelected, _sidebarText;
         private static Color _softBlue, _softGreen, _softAmber, _softRed, _softGray, _inputBg;
         private static Color _tintIndigo, _tintBlue, _tintGreen, _tintAmber, _tintRed, _indigo;
@@ -45,6 +45,7 @@ namespace UwfTeacher
         public static Color Muted { get { return _muted; } }
         public static Color MutedLight { get { return _mutedLight; } }
         public static Color Accent { get { return _accent; } }
+        public static Color AccentHover { get { return _accentHover; } }
         public static Color AccentDark { get { return _accentDark; } }
         public static Color AccentSoft { get { return _accentSoft; } }
         public static Color Green { get { return _green; } }
@@ -119,39 +120,45 @@ namespace UwfTeacher
         private static void SetPalette(bool dark)
         {
             Dark = dark;
-            if (dark)
-            {
-                _bg = C(15, 23, 42); _cardBg = C(22, 30, 46); _border = C(40, 52, 72); _borderStrong = C(58, 72, 96);
-                _textColor = C(240, 244, 250); _muted = C(165, 180, 210); _mutedLight = C(130, 148, 180);
-                _accent = C(59, 130, 246); _accentDark = C(37, 99, 235); _accentSoft = C(30, 44, 72);
-                _green = C(52, 211, 153); _amber = C(251, 191, 36); _red = C(248, 113, 113);
-                _sidebar = C(13, 20, 35); _sidebarHover = C(28, 38, 56); _sidebarSelected = C(36, 48, 70); _sidebarText = C(134, 150, 176);
-                _softBlue = C(26, 40, 66); _softGreen = C(22, 48, 42); _softAmber = C(52, 42, 24); _softRed = C(56, 30, 32);
-                _softGray = C(28, 36, 52); _inputBg = C(24, 32, 48);
-                _tintIndigo = C(32, 42, 72); _tintBlue = C(26, 42, 72); _tintGreen = C(22, 48, 44); _tintAmber = C(52, 44, 26); _tintRed = C(56, 32, 34);
-                _indigo = C(129, 140, 248);
-                _gridHeadBg = C(26, 34, 52); _gridHeadFg = C(136, 152, 180); _gridAlt = C(20, 28, 44); _gridSel = C(32, 50, 78); _gridLine = C(36, 46, 64);
-                _rawBg = C(26, 34, 52);
-            }
-            else
-            {
-                _bg = C(244, 246, 250); _cardBg = Color.White; _border = C(228, 232, 240); _borderStrong = C(206, 212, 224);
-                _textColor = C(15, 23, 42); _muted = C(100, 116, 148); _mutedLight = C(148, 163, 198);
-                _accent = C(37, 99, 235); _accentDark = C(29, 78, 216); _accentSoft = C(235, 243, 255);
-                _green = C(5, 150, 105); _amber = C(217, 119, 6); _red = C(220, 38, 38);
-                _sidebar = C(248, 250, 253); _sidebarHover = C(238, 242, 249); _sidebarSelected = C(230, 238, 250); _sidebarText = C(71, 85, 110);
-                _softBlue = C(235, 243, 255); _softGreen = C(232, 248, 240); _softAmber = C(255, 247, 230); _softRed = C(254, 238, 238);
-                _softGray = C(241, 244, 249); _inputBg = Color.White;
-                _tintIndigo = C(240, 243, 255); _tintBlue = C(235, 243, 255); _tintGreen = C(232, 248, 240); _tintAmber = C(255, 248, 232); _tintRed = C(254, 240, 240);
-                _indigo = C(79, 70, 229);
-                _gridHeadBg = C(246, 248, 252); _gridHeadFg = C(100, 116, 148); _gridAlt = Color.White; _gridSel = C(232, 240, 254); _gridLine = C(232, 236, 244);
-                _rawBg = C(246, 248, 252);
-            }
-        }
-
-        private static Color C(int r, int g, int b)
-        {
-            return Color.FromArgb(r, g, b);
+            // 色板表在 Ui.Tokens.cs（规格 §4.2），这里按 Token 顺序灌进字段；
+            // 别名属性（Accent/CardBg/Muted...）继续供全项目既有引用使用。
+            Color[] t = dark ? Theme.DarkTable() : Theme.LightTable();
+            _accent = t[0];          // Primary
+            _accentHover = t[1];     // PrimaryHover
+            _accentDark = t[2];      // PrimaryActive
+            _bg = t[4];              // Bg
+            _cardBg = t[5];          // Container
+            _rawBg = t[6];           // ContainerSub
+            _border = t[7];          // Border
+            _borderStrong = t[8];    // BorderHover
+            _textColor = t[10];      // Text
+            _muted = t[11];          // TextSecondary
+            _mutedLight = t[12];     // TextTertiary
+            _green = t[13];          // Success
+            _amber = t[14];          // Warning
+            _red = t[15];            // Danger
+            _sidebar = t[16];
+            _sidebarHover = t[17];
+            _sidebarSelected = t[18];
+            _sidebarText = t[19];
+            _inputBg = t[20];        // InputBg = Container
+            _softBlue = t[21];
+            _softGreen = t[22];
+            _softAmber = t[23];
+            _softRed = t[24];
+            _softGray = t[25];
+            _tintIndigo = t[26];
+            _tintBlue = t[27];
+            _tintGreen = t[28];
+            _tintAmber = t[29];
+            _tintRed = t[30];
+            _indigo = t[31];
+            _gridHeadBg = t[32];     // = ContainerSub
+            _gridHeadFg = t[33];     // = TextSecondary
+            _gridAlt = t[34];        // = Container
+            _gridSel = t[35];
+            _gridLine = t[36];       // = Divider
+            _accentSoft = t[21];     // 主色软底 = SoftBlue
         }
 
         /// <summary>把控件树上已设置的旧主题颜色翻转为新主题颜色（含表格样式）。</summary>
@@ -163,47 +170,16 @@ namespace UwfTeacher
 
         private static Color[][] BuildPairs()
         {
-            return new Color[][]
+            // 亮 → 暗，同时写入暗 → 亮，两个方向都能翻。
+            // 配对直接由 Theme 双表按 Token 顺序生成，新增 Token 不用再手写。
+            Color[] light = Theme.LightTable();
+            Color[] dark = Theme.DarkTable();
+            Color[][] pairs = new Color[light.Length][];
+            for (int i = 0; i < light.Length; i++)
             {
-                new Color[] { C(244, 246, 250), C(15, 23, 42) },
-                new Color[] { Color.White, C(22, 30, 46) },
-                new Color[] { C(228, 232, 240), C(40, 52, 72) },
-                new Color[] { C(206, 212, 224), C(58, 72, 96) },
-                new Color[] { C(15, 23, 42), C(240, 244, 250) },
-                new Color[] { C(100, 116, 148), C(165, 180, 210) },
-                new Color[] { C(148, 163, 198), C(130, 148, 180) },
-                new Color[] { C(37, 99, 235), C(59, 130, 246) },
-                new Color[] { C(29, 78, 216), C(37, 99, 235) },
-                new Color[] { C(235, 243, 255), C(30, 44, 72) },
-                new Color[] { C(5, 150, 105), C(52, 211, 153) },
-                new Color[] { C(217, 119, 6), C(251, 191, 36) },
-                new Color[] { C(220, 38, 38), C(248, 113, 113) },
-                new Color[] { C(248, 250, 253), C(13, 20, 35) },
-                new Color[] { C(238, 242, 249), C(28, 38, 56) },
-                new Color[] { C(230, 238, 250), C(36, 48, 70) },
-                new Color[] { C(71, 85, 110), C(134, 150, 176) },
-                new Color[] { C(235, 243, 255), C(26, 40, 66) },
-                new Color[] { C(232, 248, 240), C(22, 48, 42) },
-                new Color[] { C(255, 247, 230), C(52, 42, 24) },
-                new Color[] { C(254, 238, 238), C(56, 30, 32) },
-                new Color[] { C(241, 244, 249), C(28, 36, 52) },
-                new Color[] { C(255, 255, 255), C(24, 32, 48) },
-                new Color[] { C(240, 243, 255), C(32, 42, 72) },
-                new Color[] { C(235, 243, 255), C(26, 42, 72) },
-                new Color[] { C(255, 248, 232), C(52, 44, 26) },
-                new Color[] { C(254, 240, 240), C(56, 32, 34) },
-                new Color[] { C(79, 70, 229), C(129, 140, 248) },
-                new Color[] { C(246, 248, 252), C(26, 34, 52) },
-                new Color[] { C(100, 116, 148), C(136, 152, 180) },
-                new Color[] { C(232, 248, 240), C(22, 48, 44) },
-                new Color[] { C(232, 240, 254), C(32, 50, 78) },
-                new Color[] { C(232, 236, 244), C(36, 46, 64) },
-                new Color[] { C(246, 248, 252), C(26, 34, 52) },
-                new Color[] { C(220, 228, 240), C(50, 62, 84) },
-                new Color[] { C(230, 238, 252), C(34, 48, 78) },
-                new Color[] { C(244, 248, 254), C(28, 38, 58) },
-                new Color[] { C(249, 251, 255), C(28, 36, 54) },
-            };
+                pairs[i] = new Color[] { light[i], dark[i] };
+            }
+            return pairs;
         }
 
         private static Dictionary<Color, Color> BuildRemapMap()
@@ -259,36 +235,36 @@ namespace UwfTeacher
 
         // ---------------- 小草装饰已按「简洁风」整体移除 ----------------
 
-        // ---------------- 间距（Ant Design 8pt 网格） ----------------
-        public const int SpXs = 4;
-        public const int SpSm = 8;
-        public const int SpMd = 12;
-        public const int SpLg = 16;
-        public const int SpXl = 20;
-        public const int SpXxl = 24;
-        public const int Sp3xl = 32;
+        // ---------------- 间距（4px 基准网格，Token 表见 Ui.Tokens.cs） ----------------
+        public const int SpXs = T.Space.Xs;
+        public const int SpSm = T.Space.Sm;
+        public const int SpMd = T.Space.Md;
+        public const int SpLg = T.Space.Lg;
+        public const int SpXl = T.Space.Xl;
+        public const int SpXxl = T.Space.Xxl;
+        public const int Sp3xl = T.Space.Xxxl;
 
-        // ---------------- 圆角（Ant Design 圆角体系） ----------------
-        public const int RadiusCard = 12;
-        public const int RadiusControl = 8;
-        public const int RadiusInput = 8;
+        // ---------------- 圆角（Token 表见 Ui.Tokens.cs，规格 §4.4） ----------------
+        public const int RadiusCard = T.Radius.Card;
+        public const int RadiusControl = T.Radius.Control;
+        public const int RadiusInput = T.Radius.Control;
         /// <summary>页面外边距（所有页面统一）。</summary>
-        public const int PagePad = 24;
+        public const int PagePad = T.Space.Xxl;
 
-        // ---------------- 字体（Ant Design 字阶系统） ----------------
-        public static readonly Font F85 = new Font("Microsoft YaHei UI", 8.5f);
-        public static readonly Font F9 = new Font("Microsoft YaHei UI", 9f);
-        public static readonly Font F9B = new Font("Microsoft YaHei UI", 9f, FontStyle.Bold);
-        public static readonly Font F10 = new Font("Microsoft YaHei UI", 10f);
-        public static readonly Font F10B = new Font("Microsoft YaHei UI", 10f, FontStyle.Bold);
-        public static readonly Font F11 = new Font("Microsoft YaHei UI", 11f);
-        public static readonly Font F11B = new Font("Microsoft YaHei UI", 11f, FontStyle.Bold);
-        public static readonly Font F12B = new Font("Microsoft YaHei UI", 12f, FontStyle.Bold);
-        public static readonly Font F14B = new Font("Microsoft YaHei UI", 14f, FontStyle.Bold);
-        public static readonly Font F15B = new Font("Microsoft YaHei UI", 15f, FontStyle.Bold);
-        public static readonly Font F19B = new Font("Microsoft YaHei UI", 19f, FontStyle.Bold);
-        public static readonly Font Mono = new Font("Consolas", 9f);
-        public static readonly Font MonoB = new Font("Consolas", 9f, FontStyle.Bold);
+        // ---------------- 字体（阶梯与缓存见 Ui.Tokens.cs，禁止每次 OnPaint new Font） ----------------
+        public static readonly Font F85 = T.Font.Tiny;
+        public static readonly Font F9 = T.Font.Caption;
+        public static readonly Font F9B = T.Font.CaptionStrong;
+        public static readonly Font F10 = T.Font.Body;
+        public static readonly Font F10B = T.Font.BodyStrong;
+        public static readonly Font F11 = T.Font.Get(11f, FontStyle.Regular);
+        public static readonly Font F11B = T.Font.Get(11f, FontStyle.Bold);
+        public static readonly Font F12B = T.Font.H2;
+        public static readonly Font F14B = T.Font.Get(14f, FontStyle.Bold);
+        public static readonly Font F15B = T.Font.H1;
+        public static readonly Font F19B = T.Font.Get(19f, FontStyle.Bold);
+        public static readonly Font Mono = T.Font.Mono;
+        public static readonly Font MonoB = T.Font.MonoB;
 
         // ---------------- 绘图基础 ----------------
         public static GraphicsPath RoundRect(Rectangle r, int radius)
@@ -455,7 +431,7 @@ namespace UwfTeacher
                     b.BackColor = Accent;
                     b.ForeColor = Color.White;
                     b.FlatAppearance.BorderColor = AccentDark;
-                    b.FlatAppearance.MouseOverBackColor = AccentDark;
+                    b.FlatAppearance.MouseOverBackColor = AccentHover;
                     b.FlatAppearance.MouseDownBackColor = Mix(AccentDark, Color.Black, 0.15f);
                     break;
                 case ButtonKind.Danger:
@@ -593,7 +569,7 @@ namespace UwfTeacher
             f.FlowDirection = FlowDirection.TopDown;
             f.WrapContents = false;
             f.AutoScroll = true;
-            f.Padding = new Padding(SpXxl, SpXl, SpXxl, SpXxl);
+            f.Padding = new Padding(SpXxl, SpXxl, SpXxl, SpXxl);
             f.BackColor = Bg;
             f.Resize += delegate
             {
@@ -667,7 +643,7 @@ namespace UwfTeacher
             g.ColumnHeadersDefaultCellStyle.BackColor = headBg;
             g.ColumnHeadersDefaultCellStyle.ForeColor = headFg;
             g.ColumnHeadersDefaultCellStyle.Font = F9B;
-            g.ColumnHeadersDefaultCellStyle.Padding = new Padding(10, 0, 8, 0);
+            g.ColumnHeadersDefaultCellStyle.Padding = new Padding(12, 0, 8, 0);
             g.ColumnHeadersDefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleLeft;
             g.ColumnHeadersDefaultCellStyle.SelectionBackColor = headBg;
             g.ColumnHeadersDefaultCellStyle.SelectionForeColor = headFg;
@@ -677,7 +653,7 @@ namespace UwfTeacher
             g.DefaultCellStyle.BackColor = CardBg;
             g.DefaultCellStyle.SelectionBackColor = GridSel;
             g.DefaultCellStyle.SelectionForeColor = TextColor;
-            g.DefaultCellStyle.Padding = new Padding(10, 0, 8, 0);
+            g.DefaultCellStyle.Padding = new Padding(12, 0, 8, 0);
             g.DefaultCellStyle.WrapMode = DataGridViewTriState.False;
             g.AlternatingRowsDefaultCellStyle.BackColor = GridAlt;
             g.AlternatingRowsDefaultCellStyle.SelectionBackColor = GridSel;
@@ -848,18 +824,18 @@ namespace UwfTeacher
                     Card card = (Card)c;
                     if (!string.IsNullOrEmpty(card.Title))
                     {
-                        Size need = TextRenderer.MeasureText(card.Title, F10B, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+                        Size need = TextRenderer.MeasureText(card.Title, T.Font.H2, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
                         if (need.Width > card.Width - 44) issues.Add(p + " 卡片标题过宽 need=" + need.Width + " have=" + (card.Width - 44));
                     }
                 }
                 else if (c is StatCard)
                 {
                     StatCard sc = (StatCard)c;
-                    Size n1 = TextRenderer.MeasureText(sc.Caption, F9, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+                    Size n1 = TextRenderer.MeasureText(sc.Caption, T.Font.Caption, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
                     if (n1.Width > sc.Width - 36) issues.Add(p + " 统计标题过宽 need=" + n1.Width + " have=" + (sc.Width - 36));
-                    Size n2 = TextRenderer.MeasureText(sc.Value, F19B, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+                    Size n2 = TextRenderer.MeasureText(sc.Value, T.Font.Display, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
                     if (n2.Width > sc.Width - 34) issues.Add(p + " 统计数值过宽 need=" + n2.Width + " have=" + (sc.Width - 34));
-                    Size n3 = TextRenderer.MeasureText(sc.Sub, F85, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+                    Size n3 = TextRenderer.MeasureText(sc.Sub, T.Font.Tiny, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
                     if (n3.Width > sc.Width - 34) issues.Add(p + " 统计说明过宽 need=" + n3.Width + " have=" + (sc.Width - 34));
                 }
                 else if (c is StepRow)
@@ -897,15 +873,12 @@ namespace UwfTeacher
                             "UWFtool", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
 
-        /// <summary>AntdUI 风格消息通知（替代部分 MessageBox，更轻量现代）。</summary>
-        public static void Notify(Form owner, string text, AntdUI.TType type = AntdUI.TType.Info)
+        /// <summary>轻量消息通知（自绘 UiToast，规格 §4.10；已收编，不再依赖 AntdUI）。</summary>
+        public static void Notify(Form owner, string text, UiNotifyType type = UiNotifyType.Info)
         {
             try
             {
-                if (owner != null && !owner.IsDisposed && owner.IsHandleCreated)
-                {
-                    AntdUI.Message.open(owner, text, F9);
-                }
+                UiToast.Show(owner, text, type);
             }
             catch
             {
@@ -1297,7 +1270,7 @@ namespace UwfTeacher
             }
         }
     }
-    public class Card : Panel
+    public class Card : UiComponentBase
     {
         public string Title;
         public Panel Body;
@@ -1314,11 +1287,11 @@ namespace UwfTeacher
             Title = title;
             _accent = accent;
             BackColor = Ui.CardBg;
+            TabStop = false;
             Height = height;
             Width = 1030;
             Margin = new Padding(0, 0, 0, Ui.SpMd);
             Padding = new Padding(0);
-            SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
 
             Body = new Panel();
             Body.BackColor = Ui.CardBg;
@@ -1335,39 +1308,50 @@ namespace UwfTeacher
             Controls.Add(Body);
         }
 
+        protected override bool Interactive
+        {
+            get { return false; }
+        }
+
         protected override void OnResize(EventArgs e)
         {
             base.OnResize(e);
             Ui.ApplyRegion(this, Ui.RadiusCard);
         }
 
-        protected override void OnPaint(PaintEventArgs e)
+        protected override void OnPaintBackground(PaintEventArgs pevent)
         {
-            Graphics g = e.Graphics;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
+            pevent.Graphics.Clear(Ui.CardBg);
+        }
+
+        protected override void RenderContent(UiPaintArgs e)
+        {
+            Graphics g = e.G;
             Rectangle r = new Rectangle(0, 0, Width - 1, Height - 1);
             bool plain = Tint == Color.White;
 
-            // 简洁风：去掉阴影，扁平卡片
-            using (GraphicsPath path = Ui.RoundRect(r, Ui.RadiusCard))
+            // 简洁风：1px Border 描边 + 圆角，卡片不画阴影（规格 §4.4）
+            if (!plain)
             {
-                using (SolidBrush b = new SolidBrush(plain ? Ui.CardBg : Ui.Map(Tint))) g.FillPath(b, path);
-                if (_accent != Color.Empty && !plain)
+                Ui.Render.FillRound(g, new Rectangle(0, 0, Width, Height), Ui.RadiusCard, Ui.Map(Tint));
+            }
+            if (_accent != Color.Empty && !plain)
+            {
+                using (GraphicsPath p = Ui.Render.RoundRectPath(Width, Height, Ui.RadiusCard))
                 {
                     Region old = g.Clip;
-                    g.SetClip(path, CombineMode.Intersect);
+                    g.SetClip(p, CombineMode.Intersect);
                     using (SolidBrush ab = new SolidBrush(Ui.Map(_accent))) g.FillRectangle(ab, 0, 0, 3, Height);
                     g.Clip = old;
                     if (old != null) old.Dispose();
                 }
-                using (Pen p = new Pen(Ui.Border)) g.DrawPath(p, path);
             }
+            Ui.Render.BorderRound(g, r, Ui.RadiusCard, Ui.Theme.Border);
 
             if (!string.IsNullOrEmpty(Title))
             {
-                TextRenderer.DrawText(g, Title, Ui.F10B, new Point(Ui.SpXl, 15), Ui.TextColor,
-                                      TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
-                using (Pen p = new Pen(Ui.Border))
+                Ui.Render.Text(g, Title, Ui.T.Font.H2, new Point(Ui.SpXl, 13), Ui.Theme.Text, Ui.Render.TextLeft);
+                using (Pen p = new Pen(Ui.Theme.Divider))
                 {
                     g.DrawLine(p, Ui.SpXl, 42, Width - Ui.SpXl, 42);
                 }
@@ -1375,7 +1359,7 @@ namespace UwfTeacher
         }
     }
 
-    public class StatCard : Panel
+    public class StatCard : UiComponentBase
     {
         public string Caption = "";
         public string Value = "--";
@@ -1390,8 +1374,13 @@ namespace UwfTeacher
         public StatCard()
         {
             BackColor = Ui.CardBg;
+            TabStop = false;
             Margin = new Padding(0, 0, Ui.SpMd, 0);
-            SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
+        }
+
+        protected override bool Interactive
+        {
+            get { return false; }
         }
 
         protected override void OnResize(EventArgs e)
@@ -1400,60 +1389,67 @@ namespace UwfTeacher
             Ui.ApplyRegion(this, Ui.RadiusCard);
         }
 
-        protected override void OnPaint(PaintEventArgs e)
+        protected override void OnPaintBackground(PaintEventArgs pevent)
         {
-            Graphics g = e.Graphics;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
+            pevent.Graphics.Clear(Ui.CardBg);
+        }
+
+        protected override void RenderContent(UiPaintArgs e)
+        {
+            Graphics g = e.G;
             Rectangle r = new Rectangle(0, 0, Width - 1, Height - 1);
 
-            // 简洁风：去掉阴影，扁平统计卡
-            using (GraphicsPath path = Ui.RoundRect(r, Ui.RadiusCard))
+            // 简洁风：1px Border 描边 + 圆角，统计卡不画阴影
+            if (Tint != Color.White)
             {
-                using (SolidBrush b = new SolidBrush(Tint == Color.White ? Ui.CardBg : Ui.Map(Tint))) g.FillPath(b, path);
-                using (Pen p = new Pen(Ui.Border)) g.DrawPath(p, path);
+                Ui.Render.FillRound(g, new Rectangle(0, 0, Width, Height), Ui.RadiusCard, Ui.Map(Tint));
             }
+            Ui.Render.BorderRound(g, r, Ui.RadiusCard, Ui.Theme.Border);
 
-            TextRenderer.DrawText(g, Caption, Ui.F85, new Point(16, 12), Ui.Muted,
-                                  TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
+            Ui.Render.Text(g, Caption, Ui.T.Font.Caption, new Point(Ui.SpLg, Ui.T.Space.Md), Ui.Theme.TextSecondary,
+                           Ui.Render.TextLeft);
 
             bool compact = Height < 96;
-            Font valueFont = compact ? Ui.F15B : Ui.F19B;
-            Rectangle valueRect = compact
-                ? new Rectangle(15, 28, Width - 30, 30)
-                : new Rectangle(15, 34, Width - 30, 36);
-            TextFormatFlags vf = TextFormatFlags.NoPadding | TextFormatFlags.Left |
-                                 TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine;
-            TextRenderer.DrawText(g, Value, valueFont, valueRect, ValueColor, vf);
+            System.Drawing.Font valueFont = compact ? Ui.T.Font.H1 : Ui.T.Font.Display;
+            int valueY = compact ? 28 : 34;
+            int valueH = compact ? 30 : 36;
+
+            // 规格 §4.5：数值容器固定宽度 + 右对齐，刷新时边缘不跳动
+            int unitW = 0;
             if (!string.IsNullOrEmpty(Unit))
             {
-                int vw = TextRenderer.MeasureText(Value, valueFont, valueRect.Size, vf).Width;
-                Rectangle unitRect = new Rectangle(valueRect.X + vw + 6, valueRect.Y + (compact ? 4 : 6), 120, valueRect.Height);
-                TextRenderer.DrawText(g, Unit, Ui.F85, unitRect, Ui.Muted, vf);
+                unitW = Ui.Render.Measure(Unit, Ui.T.Font.Caption,
+                    new Size(int.MaxValue, int.MaxValue), Ui.Render.TextCenter).Width;
+            }
+            int valueX = Ui.SpLg;
+            int valueW = Width - valueX - Ui.SpLg - unitW - (unitW > 0 ? Ui.T.Space.Xs : 0);
+            if (valueW < 10) valueW = 10;
+            Rectangle valueRect = new Rectangle(valueX, valueY, valueW, valueH);
+            TextFormatFlags vf = TextFormatFlags.Right | TextFormatFlags.VerticalCenter |
+                                 TextFormatFlags.NoPadding | TextFormatFlags.SingleLine;
+            Ui.Render.Text(g, Value, valueFont, valueRect, ValueColor, vf);
+            if (unitW > 0)
+            {
+                Rectangle unitRect = new Rectangle(valueRect.Right + Ui.T.Space.Xs, valueY + (compact ? 4 : 6),
+                    unitW, valueH);
+                Ui.Render.Text(g, Unit, Ui.T.Font.Caption, unitRect, Ui.Theme.TextSecondary,
+                               TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding |
+                               TextFormatFlags.SingleLine);
             }
 
             if (!string.IsNullOrEmpty(Sub))
             {
-                Rectangle subRect = new Rectangle(16, Height - 28, Width - 32, 16);
-                TextRenderer.DrawText(g, Sub, Ui.F85, subRect, Ui.MutedLight,
-                                      TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
+                Rectangle subRect = new Rectangle(Ui.SpLg, Height - 28, Width - Ui.SpLg * 2, 16);
+                Ui.Render.Text(g, Sub, Ui.T.Font.Tiny, subRect, Ui.Theme.TextTertiary, Ui.Render.TextLeft);
             }
             if (Progress >= 0)
             {
                 Rectangle track = new Rectangle(Ui.SpLg + 2, Height - 13, Width - Ui.SpLg * 2 - 4, 4);
-                using (GraphicsPath tp = Ui.RoundRect(track, 2))
-                using (SolidBrush bg = new SolidBrush(Ui.SoftGray))
-                {
-                    g.FillPath(bg, tp);
-                }
+                Ui.Render.FillRound(g, track, 2, Ui.Theme.SoftGray);
                 int w = (int)(track.Width * (Math.Min(100, Math.Max(0, Progress)) / 100.0));
                 if (w > 2)
                 {
-                    Rectangle fill = new Rectangle(track.X, track.Y, w, track.Height);
-                    using (GraphicsPath fp = Ui.RoundRect(fill, 2))
-                    using (SolidBrush fg = new SolidBrush(Ui.Map(ProgressColor)))
-                    {
-                        g.FillPath(fg, fp);
-                    }
+                    Ui.Render.FillRound(g, new Rectangle(track.X, track.Y, w, track.Height), 2, Ui.Map(ProgressColor));
                 }
             }
         }
@@ -1568,7 +1564,7 @@ namespace UwfTeacher
         }
     }
 
-    public class Pill : Label
+    public class Pill : UiComponentBase
     {
         public Color Dot = Ui.MutedLight;
         private Color _bg = Ui.SoftGray;
@@ -1576,14 +1572,17 @@ namespace UwfTeacher
         public Pill(string text)
         {
             Text = text;
+            TabStop = false;
             AutoSize = false;
-            Height = 26;
+            Height = Ui.T.Size.PillHeight;
             Width = 118;
-            Font = Ui.F9B;
-            TextAlign = ContentAlignment.MiddleLeft;
-            Padding = new Padding(22, 0, 10, 0);
-            SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint |
-                     ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+            Font = Ui.T.Font.CaptionStrong;
+            Padding = new Padding(20, 0, 12, 0);
+        }
+
+        protected override bool Interactive
+        {
+            get { return false; }
         }
 
         public void Update(string text, Color fg, Color bg, Color dot, int width)
@@ -1604,95 +1603,97 @@ namespace UwfTeacher
             Invalidate();
         }
 
-        protected override void OnPaint(PaintEventArgs e)
+        protected override void OnPaintBackground(PaintEventArgs pevent)
         {
-            Graphics g = e.Graphics;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
+            // 角落透出父容器底色
+            pevent.Graphics.Clear(Parent != null ? Parent.BackColor : Ui.CardBg);
+        }
+
+        protected override void RenderContent(UiPaintArgs e)
+        {
+            Graphics g = e.G;
             Rectangle r = new Rectangle(0, 0, Width - 1, Height - 1);
-            using (GraphicsPath p = Ui.RoundRect(r, Height / 2))
-            {
-                using (SolidBrush b = new SolidBrush(_bg)) g.FillPath(b, p);
-                using (Pen border = new Pen(Ui.Mix(Ui.Border, _bg, 0.4f))) g.DrawPath(border, p);
-            }
+            Ui.Render.FillRound(g, new Rectangle(0, 0, Width, Height), Ui.T.Radius.Pill(Height), _bg);
+            Ui.Render.BorderRound(g, r, Ui.T.Radius.Pill(Height), Ui.Mix(Ui.Theme.Border, _bg, 0.4f));
             using (SolidBrush d = new SolidBrush(Dot))
             {
                 g.FillEllipse(d, 10, (Height - 7) / 2, 7, 7);
             }
-            TextRenderer.DrawText(g, Text, Font, new Rectangle(Padding.Left, 0, Width - Padding.Left - 6, Height), ForeColor,
-                                  TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis);
+            Ui.Render.Text(g, Text, Font, new Rectangle(Padding.Left, 0, Width - Padding.Left - 6, Height), ForeColor,
+                           TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding |
+                           TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
         }
     }
 
-    public class NavButton : Button
+    public class NavButton : UiComponentBase
     {
         public bool Selected;
-        private bool _hover;
+        public UiIcon Icon = UiIcon.None;
 
         public NavButton(string text)
+            : this(text, UiIcon.None)
+        {
+        }
+
+        public NavButton(string text, UiIcon icon)
         {
             Text = text;
-            Height = 40;
+            Icon = icon;
+            TabStop = false;
+            Height = Ui.T.Size.NavHeight;
             Width = 224;
-            FlatStyle = FlatStyle.Flat;
-            FlatAppearance.BorderSize = 0;
-            TextAlign = ContentAlignment.MiddleLeft;
             Padding = new Padding(28, 0, 0, 0);
-            Font = Ui.F10;
-            ForeColor = Ui.SidebarText;
+            Font = Ui.T.Font.Body;
             BackColor = Ui.Sidebar;
+            ForeColor = Ui.SidebarText;
             Cursor = Cursors.Hand;
-            UseVisualStyleBackColor = false;
-            SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint |
-                     ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
         }
 
         public void SetSelected(bool value)
         {
-            if (Selected == value && Font == (value ? Ui.F10B : Ui.F10)) return;
+            if (Selected == value && Font == (value ? Ui.T.Font.BodyStrong : Ui.T.Font.Body)) return;
             Selected = value;
             ForeColor = value ? Ui.Accent : Ui.SidebarText;
-            Font = value ? Ui.F10B : Ui.F10;
+            Font = value ? Ui.T.Font.BodyStrong : Ui.T.Font.Body;
             Invalidate();
         }
 
-        protected override void OnMouseEnter(EventArgs e)
+        protected override Ui.UiRole ResolveRole()
         {
-            base.OnMouseEnter(e);
-            _hover = true;
-            Invalidate();
+            return Ui.UiRole.Neutral;
         }
 
-        protected override void OnMouseLeave(EventArgs e)
+        protected override void OnPaintBackground(PaintEventArgs pevent)
         {
-            base.OnMouseLeave(e);
-            _hover = false;
-            Invalidate();
+            pevent.Graphics.Clear(Ui.Theme.Sidebar);
         }
 
-        protected override void OnPaint(PaintEventArgs e)
+        protected override void RenderContent(UiPaintArgs e)
         {
-            Graphics g = e.Graphics;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            using (SolidBrush bg = new SolidBrush(Ui.Sidebar))
-            {
-                g.FillRectangle(bg, ClientRectangle);
-            }
+            Graphics g = e.G;
 
             Rectangle pill = new Rectangle(8, 2, Width - 16, Height - 4);
             if (Selected)
             {
-                Ui.FillRound(g, pill, 8, Ui.SidebarSelected);
-                Ui.FillRound(g, new Rectangle(8, Height / 2 - 9, 3, 18), 1, Ui.Accent);
+                Ui.Render.FillRound(g, pill, Ui.T.Radius.Control, Ui.Theme.SidebarSelected);
+                Ui.Render.FillRound(g, new Rectangle(8, Height / 2 - 9, 3, 18), 1, Ui.Accent);
             }
-            else if (_hover)
+            else if (e.State == Ui.UiState.Hover)
             {
-                Ui.FillRound(g, pill, 8, Ui.SidebarHover);
+                Ui.Render.FillRound(g, pill, Ui.T.Radius.Control, Ui.Theme.SidebarHover);
             }
 
-            TextRenderer.DrawText(g, Text, Font, new Rectangle(28, 0, Width - 36, Height),
-                                  Selected ? Ui.Accent : (_hover ? Ui.TextColor : Ui.SidebarText),
-                                  TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding |
-                                  TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
+            if (Icon != UiIcon.None)
+            {
+                Color iconColor = Selected ? Ui.Accent
+                    : (e.State == Ui.UiState.Hover ? Ui.Theme.Text : Ui.Theme.SidebarText);
+                Ui.Render.Icon(g, Icon, new Rectangle(10, Height / 2 - 8, 16, 16), iconColor);
+            }
+
+            Ui.Render.Text(g, Text, Font, new Rectangle(28, 0, Width - 36, Height),
+                           Selected ? Ui.Accent : (e.State == Ui.UiState.Hover ? Ui.Theme.Text : Ui.Theme.SidebarText),
+                           TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding |
+                           TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
         }
     }
 }

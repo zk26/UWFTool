@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
@@ -63,6 +63,7 @@ namespace UwfTeacher
 
         public RemoteInstallForm(List<Machine> machines, AppSettings settings, Func<Machine, RemoteTarget> targetFactory)
         {
+            AutoScaleMode = AutoScaleMode.Dpi;
             _candidates = new List<Machine>(machines);
             _settings = settings;
             _targetFactory = targetFactory;
@@ -79,7 +80,7 @@ namespace UwfTeacher
             root.Dock = DockStyle.Fill;
             root.ColumnCount = 1;
             root.RowCount = 6;
-            root.Padding = new Padding(20, 14, 20, 8);
+            root.Padding = new Padding(20, 16, 20, 8);
             root.BackColor = Ui.Bg;
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));   // 标题 + 一行说明
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, 150));  // 目标机器
@@ -241,7 +242,7 @@ namespace UwfTeacher
             _log.BackColor = Ui.CardBg;
             _log.Font = Ui.Mono;
             _log.Dock = DockStyle.Fill;
-            logPanel.Padding = new Padding(12, 0, 12, 10);
+            logPanel.Padding = new Padding(12, 0, 12, 12);
             logPanel.Controls.Add(_log);
             root.Controls.Add(logPanel, 0, 4);
 
@@ -337,7 +338,7 @@ namespace UwfTeacher
             modeRow.Controls.Add(_modePortable);
 
             Label srcL = Ui.L("来源", Ui.F85, Ui.Muted);
-            srcL.Margin = new Padding(16, 6, 6, 0);
+            srcL.Margin = new Padding(16, 8, 8, 0);
             modeRow.Controls.Add(srcL);
 
             _srcLocal = new RadioButton();

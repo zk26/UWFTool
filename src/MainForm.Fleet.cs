@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
@@ -58,7 +58,7 @@ namespace UwfTeacher
             bar.ColumnCount = 2;
             bar.RowCount = 1;
             bar.BackColor = Color.Transparent;
-            bar.Margin = new Padding(Ui.PagePad, 8, Ui.PagePad, 2);
+            bar.Margin = new Padding(Ui.PagePad, 8, Ui.PagePad, 4);
             bar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
             bar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             bar.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
@@ -149,7 +149,7 @@ namespace UwfTeacher
             batch.ColumnCount = 2;
             batch.RowCount = 1;
             batch.BackColor = Color.Transparent;
-            batch.Margin = new Padding(Ui.PagePad, 0, Ui.PagePad, 10);
+            batch.Margin = new Padding(Ui.PagePad, 0, Ui.PagePad, 12);
             batch.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
             batch.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             batch.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
@@ -161,24 +161,24 @@ namespace UwfTeacher
             batchBtns.BackColor = Color.Transparent;
 
             _selCountLabel = Ui.L("已选 0 台", Ui.F9B, Ui.TextColor);
-            _selCountLabel.Margin = new Padding(0, 10, 16, 0);
+            _selCountLabel.Margin = new Padding(0, 12, 16, 0);
 
             _btnPauseFleet = Ui.B("暂停还原");
             _btnPauseFleet.Width = 92;
             _btnPauseFleet.Height = 32;
-            _btnPauseFleet.Margin = new Padding(0, 2, 0, 0);
+            _btnPauseFleet.Margin = new Padding(0, 4, 0, 0);
             _btnPauseFleet.Click += delegate { StartAction("disable", "暂停还原"); };
 
             _btnResumeFleet = Ui.B("恢复还原");
             _btnResumeFleet.Width = 92;
             _btnResumeFleet.Height = 32;
-            _btnResumeFleet.Margin = new Padding(8, 2, 0, 0);
+            _btnResumeFleet.Margin = new Padding(8, 4, 0, 0);
             _btnResumeFleet.Click += delegate { StartAction("enable", "恢复还原"); };
 
             _btnInstallFleet = Ui.B("安装软件");
             _btnInstallFleet.Width = 92;
             _btnInstallFleet.Height = 32;
-            _btnInstallFleet.Margin = new Padding(8, 2, 0, 0);
+            _btnInstallFleet.Margin = new Padding(8, 4, 0, 0);
             _btnInstallFleet.Click += delegate
             {
                 if (CheckedMachines().Count == 0) { MessageBox.Show(this, "请先勾选要安装软件的计算机。"); return; }
@@ -188,7 +188,7 @@ namespace UwfTeacher
             _btnUninstallFleet = Ui.B("卸载软件");
             _btnUninstallFleet.Width = 92;
             _btnUninstallFleet.Height = 32;
-            _btnUninstallFleet.Margin = new Padding(8, 2, 0, 0);
+            _btnUninstallFleet.Margin = new Padding(8, 4, 0, 0);
             _btnUninstallFleet.Click += delegate
             {
                 if (CheckedMachines().Count == 0) { MessageBox.Show(this, "请先勾选要卸载软件的计算机。"); return; }
@@ -198,20 +198,20 @@ namespace UwfTeacher
             _btnRestartFleet = Ui.B("重启");
             _btnRestartFleet.Width = 68;
             _btnRestartFleet.Height = 32;
-            _btnRestartFleet.Margin = new Padding(8, 2, 0, 0);
+            _btnRestartFleet.Margin = new Padding(8, 4, 0, 0);
             _btnRestartFleet.Click += delegate { StartAction("restart", "重启"); };
 
             _btnShutdownFleet = Ui.B("关机");
             _btnShutdownFleet.Width = 68;
             _btnShutdownFleet.Height = 32;
-            _btnShutdownFleet.Margin = new Padding(8, 2, 0, 0);
+            _btnShutdownFleet.Margin = new Padding(8, 4, 0, 0);
             _btnShutdownFleet.Click += delegate { StartAction("shutdown", "关机"); };
 
             _selectAll = new CheckBox();
             _selectAll.Text = "全选";
             _selectAll.Font = Ui.F9;
             _selectAll.AutoSize = true;
-            _selectAll.Margin = new Padding(16, 10, 0, 0);
+            _selectAll.Margin = new Padding(16, 12, 0, 0);
             _selectAll.CheckedChanged += delegate
             {
                 foreach (DataGridViewRow row in _grid.Rows)
@@ -243,14 +243,14 @@ namespace UwfTeacher
             _onlyIssues.Text = "只看异常";
             _onlyIssues.Font = Ui.F9;
             _onlyIssues.AutoSize = true;
-            _onlyIssues.Margin = new Padding(0, 10, 0, 0);
+            _onlyIssues.Margin = new Padding(0, 12, 0, 0);
             _onlyIssues.CheckedChanged += delegate { ApplyFilter(); };
 
             _search = new TextBox();
             Ui.StyleInput(_search);
             _search.Width = 180;
             _search.Height = 30;
-            _search.Margin = new Padding(10, 3, 0, 0);
+            _search.Margin = new Padding(12, 4, 0, 0);
             _search.TextChanged += delegate { ApplyFilter(); };
 
             filterBar.Controls.Add(_onlyIssues);
@@ -467,7 +467,7 @@ namespace UwfTeacher
             c.Value = value;
             c.Unit = unit;
             c.Dock = DockStyle.Fill;
-            c.Margin = new Padding(0, 0, 10, 0);
+            c.Margin = new Padding(0, 0, 12, 0);
             return c;
         }
 

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Net;
@@ -44,6 +44,7 @@ namespace UwfTeacher
 
         public DiscoveryForm(Func<string, RemoteTarget> targetFor)
         {
+            AutoScaleMode = AutoScaleMode.Dpi;
             _targetFor = targetFor;
             Text = "搜索学生机 · 自动发现局域网里的 UWF 机器";
             Font = Ui.F9;
@@ -66,7 +67,7 @@ namespace UwfTeacher
             // 顶部
             Panel top = new Panel();
             top.Dock = DockStyle.Fill;
-            top.Margin = new Padding(14, 12, 14, 4);
+            top.Margin = new Padding(16, 12, 16, 4);
             top.BackColor = Ui.CardBg;
             root.Controls.Add(top, 0, 0);
 
@@ -131,7 +132,7 @@ namespace UwfTeacher
             // 表格
             _grid = new DataGridView();
             _grid.Dock = DockStyle.Fill;
-            _grid.Margin = new Padding(14, 4, 14, 4);
+            _grid.Margin = new Padding(16, 4, 16, 4);
             Ui.StyleGrid(_grid);
             _grid.RowTemplate.Height = 32;
             _grid.ColumnHeadersHeight = 36;
@@ -176,7 +177,7 @@ namespace UwfTeacher
             // 进度
             Panel mid = new Panel();
             mid.Dock = DockStyle.Fill;
-            mid.Margin = new Padding(14, 0, 14, 0);
+            mid.Margin = new Padding(16, 0, 16, 0);
             mid.BackColor = Ui.Bg;
             _bar = new ProgressBar();
             _bar.Location = new Point(0, 12);
@@ -199,7 +200,7 @@ namespace UwfTeacher
             Panel bottom = new Panel();
             bottom.Dock = DockStyle.Fill;
             bottom.BackColor = Ui.Bg;
-            bottom.Margin = new Padding(14, 0, 14, 8);
+            bottom.Margin = new Padding(16, 0, 16, 8);
 
             FlowLayoutPanel left = new FlowLayoutPanel();
             left.FlowDirection = FlowDirection.LeftToRight;
@@ -221,13 +222,13 @@ namespace UwfTeacher
             _onlyUwf.Text = "只看 UWF";
             _onlyUwf.Font = Ui.F9;
             _onlyUwf.AutoSize = true;
-            _onlyUwf.Margin = new Padding(8, 9, 0, 0);
+            _onlyUwf.Margin = new Padding(8, 8, 0, 0);
             _onlyUwf.CheckedChanged += delegate { ApplyFilter(); };
             _onlyFailed = new CheckBox();
             _onlyFailed.Text = "只看异常";
             _onlyFailed.Font = Ui.F9;
             _onlyFailed.AutoSize = true;
-            _onlyFailed.Margin = new Padding(8, 9, 0, 0);
+            _onlyFailed.Margin = new Padding(8, 8, 0, 0);
             _onlyFailed.CheckedChanged += delegate { ApplyFilter(); };
 
             left.Controls.Add(all);
