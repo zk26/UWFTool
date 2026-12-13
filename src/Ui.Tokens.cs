@@ -279,23 +279,23 @@ namespace UwfTeacher
                     X(92, 163, 255),   // PrimaryHover #5CA3FF
                     X(43, 114, 219),   // PrimaryActive #2B72DB
                     X(60, 140, 255),   // Info = Primary
-                    X(20, 22, 26),     // Bg  #14161A
-                    X(28, 31, 36),     // Container #1C1F24
-                    X(33, 37, 43),     // ContainerSub #21252B
+                    X(15, 17, 20),     // Bg  #0F1114 背景层压最深（Linear 暗色：背景/表面/抬升三级递进）
+                    X(30, 33, 39),     // Container #1E2127 表面层提亮，与 Bg 层差 15
+                    X(38, 42, 49),     // ContainerSub #262A31
                     X(46, 51, 59),     // Border #2E333B
                     X(60, 67, 78),     // BorderHover #3C434E
-                    X(40, 45, 52),     // Divider #282D34
+                    X(44, 49, 57),     // Divider #2C3139
                     X(230, 232, 235),  // Text #E6E8EB
                     X(154, 160, 169),  // TextSecondary #9AA0A9
                     X(107, 114, 128),  // TextTertiary #6B7280
                     X(55, 214, 122),   // Success #37D67A
                     X(255, 169, 64),   // Warning #FFA940
                     X(247, 101, 96),   // Danger #F76560
-                    X(13, 16, 20),     // Sidebar
-                    X(30, 34, 40),     // SidebarHover
-                    X(34, 42, 54),     // SidebarSelected
+                    X(11, 13, 16),     // Sidebar 最深层
+                    X(32, 36, 43),     // SidebarHover
+                    X(36, 45, 58),     // SidebarSelected
                     X(134, 150, 176),  // SidebarText
-                    X(28, 31, 36),     // InputBg = Container
+                    X(30, 33, 39),     // InputBg = Container
                     X(30, 44, 72),     // SoftBlue
                     X(22, 48, 42),     // SoftGreen
                     X(52, 42, 24),     // SoftAmber
@@ -307,12 +307,12 @@ namespace UwfTeacher
                     X(52, 42, 24),     // TintAmber = SoftAmber
                     X(56, 32, 32),     // TintRed = SoftRed
                     X(129, 140, 248),  // Indigo
-                    X(33, 37, 43),     // GridHeadBg = ContainerSub
+                    X(42, 46, 54),     // GridHeadBg 表头带在 Container 上更明显
                     X(154, 160, 169),  // GridHeadFg = TextSecondary
-                    X(25, 28, 33),     // GridAlt  比 Container 略暗，形成斑马纹
-                    X(32, 50, 78),     // GridSel
-                    X(40, 45, 52),     // GridLine = Divider
-                    X(33, 37, 43)      // RawBg = ContainerSub
+                    X(24, 26, 31),     // GridAlt 斑马纹跟随新层级
+                    X(36, 42, 54),     // GridSel
+                    X(44, 49, 57),     // GridLine = Divider
+                    X(38, 42, 49)      // RawBg = ContainerSub
                 };
             }
         }
