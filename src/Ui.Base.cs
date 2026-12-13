@@ -135,5 +135,72 @@ namespace UwfTeacher
         /// <summary>子类唯一需要实现的绘制入口。</summary>
         protected abstract void RenderContent(UiPaintArgs e);
     }
+
+    /// <summary>
+    /// 空状态占位（规格 §4.3 Xxxl/Huge 留白语义 + §4.9 图标）：图标 + 主文字 + 副文字垂直居中，
+    /// 替代"一行灰字"式空提示。非交互，颜色随主题。
+    /// </summary>
+    public class UiEmptyState : UiComponentBase
+    {
+        private UiIcon _icon;
+        private string _main = "";
+        private string _sub = "";
+
+        public UiEmptyState(UiIcon icon, string main, string sub)
+        {
+            _icon = icon;
+            _main = main == null ? "" : main;
+            _sub = sub == null ? "" : sub;
+            TabStop = false;
+            BackColor = Ui.CardBg;
+        }
+
+        protected override bool Interactive
+        {
+            get { return false; }
+        }
+
+        /// <summary>兼容旧"整串文本"调用：第一段非空行为主文字，其余合并为副文字。</summary>
+        public void SetText(string combined)
+        {
+            if (combined == null) combined = "";
+            string[] parts = combined.Replace("\r\n", "\n").Split('\n');
+            _main = "";
+            _sub = "";
+            for (int i = 0; i < parts.Length; i++)
+            {
+                if (parts[i].Trim().Length == 0) continue;
+                if (_main.Length == 0) _main = parts[i].Trim();
+                else _sub = (_sub.Length == 0 ? "" : _sub + "  ") + parts[i].Trim();
+            }
+            Invalidate();
+        }
+
+        protected override void OnPaintBackground(PaintEventArgs pevent)
+        {
+            pevent.Graphics.Clear(Ui.CardBg);
+        }
+
+        protected override void RenderContent(UiPaintArgs e)
+        {
+            Graphics g = e.G;
+            int iconSize = Ui.T.Scale(44);
+            int iconY = Height / 2 - iconSize - Ui.T.Space.Md - 8;
+            if (iconY < Ui.T.Space.Lg) iconY = Ui.T.Space.Lg;
+            if (_icon != UiIcon.None)
+            {
+                Ui.Render.Icon(g, _icon, new Rectangle((Width - iconSize) / 2, iconY, iconSize, iconSize),
+                               Ui.Theme.TextTertiary);
+            }
+            int y = iconY + iconSize + Ui.T.Space.Md;
+            Ui.Render.Text(g, _main, Ui.T.Font.Caption, new Rectangle(0, y, Width, 18), Ui.Theme.TextSecondary,
+                           Ui.Render.TextCenter);
+            if (_sub.Length > 0)
+            {
+                Ui.Render.Text(g, _sub, Ui.T.Font.Tiny, new Rectangle(Ui.T.Space.Xxl, y + 22,
+                               Width - Ui.T.Space.Xxl * 2, 30), Ui.Theme.TextTertiary, Ui.Render.TextWrap);
+            }
+        }
+    }
 }
 

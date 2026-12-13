@@ -1711,7 +1711,7 @@ namespace UwfTeacher
         {
             Text = text;
             Icon = icon;
-            TabStop = false;
+            TabStop = true;          // 键盘可访问（规格 §4.8）：Focused 态画可见焦点环
             Height = Ui.T.Size.NavHeight;
             Width = 224;
             Padding = new Padding(28, 0, 0, 0);
@@ -1753,6 +1753,12 @@ namespace UwfTeacher
             else if (e.State == Ui.UiState.Hover)
             {
                 Ui.Render.FillRound(g, pill, Ui.T.Radius.Control, Ui.Theme.SidebarHover);
+            }
+
+            // 键盘焦点环（规格 §4.8：TabStop=true 的交互组件必须有可见 Focused）
+            if (e.State == Ui.UiState.Focused && e.Colors.FocusRing != Color.Empty)
+            {
+                Ui.Render.BorderRound(g, pill, Ui.T.Radius.Focus, e.Colors.FocusRing);
             }
 
             if (Icon != UiIcon.None)

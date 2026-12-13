@@ -30,7 +30,7 @@ namespace UwfTeacher
         private Button _btnInstallFleet, _btnUninstallFleet;
         private FleetRunner _runner;
         private bool _localLoaded;
-        private Label _emptyHint;
+        private UiEmptyState _emptyHint;
 
         // ------------------------------------------------------------------ page
 
@@ -380,11 +380,8 @@ namespace UwfTeacher
             tableCard.Controls.Add(_grid);
             root.Controls.Add(tableCard, 0, 3);   // 第 3 行才是 Percent 100 的表格行；放进第 2 行会被 46px 批量行压扁
 
-            _emptyHint = Ui.L("还没有计算机：点「搜索学生机」自动发现，或到「机器清单」批量添加",
-                              Ui.F10, Ui.Muted);
-            _emptyHint.AutoSize = false;
-            _emptyHint.TextAlign = ContentAlignment.MiddleCenter;
-            _emptyHint.BackColor = Ui.CardBg;
+            _emptyHint = new UiEmptyState(UiIcon.Monitor, "还没有计算机",
+                                          "点「搜索学生机」自动发现，或到「机器清单」批量添加");
             _emptyHint.Visible = false;
             _grid.Controls.Add(_emptyHint);
             _grid.Resize += delegate { LayoutEmptyHint(); };
@@ -793,7 +790,7 @@ namespace UwfTeacher
                 }
                 else
                 {
-                    _emptyHint.Text = "还没有计算机\r\n\r\n点「搜索学生机」自动发现，或到「机器清单」批量添加";
+                    _emptyHint.SetText("还没有计算机\r\n\r\n点「搜索学生机」自动发现，或到「机器清单」批量添加");
                 }
             }
         }
