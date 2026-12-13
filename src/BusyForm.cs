@@ -168,6 +168,13 @@ namespace UwfTeacher
             catch (InvalidOperationException) { }
         }
 
+        /// <summary>无边框遮罩窗口：跟随卡片圆角裁剪，避免直角矩形显得廉价。</summary>
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            Ui.ApplyRegion(this, Ui.T.Radius.Card);
+        }
+
         protected override void OnShown(EventArgs e)
         {
             base.OnShown(e);

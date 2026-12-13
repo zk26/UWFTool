@@ -1407,7 +1407,7 @@ namespace UwfTeacher
                 {
                     Region old = g.Clip;
                     g.SetClip(p, CombineMode.Intersect);
-                    using (SolidBrush ab = new SolidBrush(Ui.Map(_accent))) g.FillRectangle(ab, 0, 0, 3, Height);
+                    using (SolidBrush ab = new SolidBrush(Ui.Map(_accent))) g.FillRectangle(ab, 0, 0, 2, Height);
                     g.Clip = old;
                     if (old != null) old.Dispose();
                 }
