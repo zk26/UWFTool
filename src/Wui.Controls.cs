@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Media.Animation;
 using System.Windows.Shapes;
 using WinButton = System.Windows.Controls.Button;
@@ -579,23 +580,28 @@ namespace UwfTeacher
             card.Padding = new Thickness(Space.Xl, Space.Lg + 2, Space.Xl, Space.Lg + 2);
 
             StackPanel root = new StackPanel();
-            StackPanel head = new StackPanel();
-            head.Orientation = Orientation.Horizontal;
-            head.Margin = new Thickness(0, 0, 0, Space.Md + 2);
-            if (accentColorKey != null)
+            // 空标题（横幅卡）不生成标题行：否则 accent 色点会单独占一行悬在内容上方
+            bool hasTitle = !string.IsNullOrEmpty(title);
+            if (hasTitle)
             {
-                Ellipse dot = new Ellipse();
-                dot.Width = 8;
-                dot.Height = 8;
-                dot.Margin = new Thickness(0, 0, 8, 0);
-                dot.VerticalAlignment = VerticalAlignment.Center;
-                dot.SetResourceReference(Shape.FillProperty, accentColorKey);
-                head.Children.Add(dot);
+                StackPanel head = new StackPanel();
+                head.Orientation = Orientation.Horizontal;
+                head.Margin = new Thickness(0, 0, 0, Space.Md + 2);
+                if (accentColorKey != null)
+                {
+                    Ellipse dot = new Ellipse();
+                    dot.Width = 8;
+                    dot.Height = 8;
+                    dot.Margin = new Thickness(0, 0, 8, 0);
+                    dot.VerticalAlignment = VerticalAlignment.Center;
+                    dot.SetResourceReference(Shape.FillProperty, accentColorKey);
+                    head.Children.Add(dot);
+                }
+                TextBlock tb = Text(title, SizeH2, true, KText);
+                tb.VerticalAlignment = VerticalAlignment.Center;
+                head.Children.Add(tb);
+                root.Children.Add(head);
             }
-            TextBlock tb = Text(title, SizeH2, true, KText);
-            tb.VerticalAlignment = VerticalAlignment.Center;
-            head.Children.Add(tb);
-            root.Children.Add(head);
 
             body = new StackPanel();
             root.Children.Add(body);
@@ -659,12 +665,50 @@ namespace UwfTeacher
             return p;
         }
 
+        private static BitmapImage _logoPng;
+
+        private static ImageSource LogoSource()
+        {
+            if (_logoPng != null) return _logoPng;
+            try
+            {
+                System.Reflection.Assembly asm = typeof(Wui).Assembly;
+                using (System.IO.Stream s = asm.GetManifestResourceStream("logo.png"))
+                {
+                    if (s != null)
+                    {
+                        BitmapImage img = new BitmapImage();
+                        img.BeginInit();
+                        img.StreamSource = s;
+                        img.CacheOption = BitmapCacheOption.OnLoad;
+                        img.EndInit();
+                        img.Freeze();
+                        _logoPng = img;
+                    }
+                }
+            }
+            catch { }
+            return _logoPng;
+        }
+
         /// <summary>
-        /// 应用 logo：圆角方块（主色）+ 白色实心盾牌 + 镂空对勾。
-        /// 侧栏品牌、关于卡、弹窗标题栏共用；size = 方块边长。
+        /// 应用 logo：优先用内嵌 PNG（assets/logo-256.png，编译时 /resource 嵌入）；
+        /// 加载失败退回绘制的圆角方块 + 白盾牌。侧栏品牌、关于卡、弹窗标题栏共用。
         /// </summary>
         public static FrameworkElement AppLogo(double size)
         {
+            ImageSource src = LogoSource();
+            if (src != null)
+            {
+                Image img = new Image();
+                img.Source = src;
+                img.Stretch = Stretch.Uniform;
+                RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+                img.Width = size;
+                img.Height = size;
+                return img;
+            }
+
             Grid g = new Grid();
             g.Width = size;
             g.Height = size;

@@ -110,6 +110,20 @@ namespace UwfTeacher
             MinHeight = 700;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
             WindowStyle = WindowStyle.None;
+            // 小屏 / 高缩放：窗口比工作区还大时 CenterScreen 会算出负坐标，被系统甩到左上角。
+            // SourceInitialized（显示前）按工作区收紧尺寸并手动居中。
+            SourceInitialized += delegate
+            {
+                double waW = SystemParameters.WorkArea.Width;
+                double waH = SystemParameters.WorkArea.Height;
+                if (MinWidth > waW) MinWidth = waW;
+                if (MinHeight > waH) MinHeight = waH;
+                if (Width > waW) Width = waW;
+                if (Height > waH) Height = waH;
+                WindowStartupLocation = WindowStartupLocation.Manual;
+                Left = SystemParameters.WorkArea.Left + Math.Max(0, (waW - Width) / 2);
+                Top = SystemParameters.WorkArea.Top + Math.Max(0, (waH - Height) / 2);
+            };
             // 非透明无边框：分层窗口 + 软件阴影会让整窗每帧 CPU 合成，主窗尺寸大非常卡；
             // 阴影交给系统（Win10/11 边框），窗口内容走 GPU 合成
             AllowsTransparency = false;
@@ -444,6 +458,7 @@ namespace UwfTeacher
 
             // 主题切换
             _btnTheme = Wui.GhostButton("");
+            _btnTheme.Padding = new Thickness(0);   // 基础样式默认 Padding(14,7) 会把 36px 按钮里的图标挤裁
             _btnTheme.SetValue(Grid.ColumnProperty, 3);
             _btnTheme.Width = 36;
             _btnTheme.Height = 32;
@@ -477,6 +492,7 @@ namespace UwfTeacher
 
             // 关闭
             WinButton close = Wui.GhostButton("");
+            close.Padding = new Thickness(0);
             close.SetValue(Grid.ColumnProperty, 5);
             close.Width = 36;
             close.Height = 32;

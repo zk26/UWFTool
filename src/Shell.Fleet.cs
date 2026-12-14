@@ -36,8 +36,9 @@ namespace UwfTeacher
                           _btnShutdownFleet, _btnCancelFleet, _btnMore, _btnPauseFleet, _btnResumeFleet,
                           _btnInstallFleet, _btnUninstallFleet;
 
-        // 列宽：与表头/数据行共用（最后一列“说明”吃剩余宽度）
-        private static readonly double[] ColW = { 36, 110, 60, 90, 84, 92, 66, 80, 60, 110 };
+        // 列宽：与表头/数据行共用（最后一列“说明”吃剩余宽度）。
+        // 分组列加宽（网段名如“扫描 192.168.140.”能显示完整），上次操作列相应收窄
+        private static readonly double[] ColW = { 36, 106, 96, 90, 84, 92, 66, 80, 60, 90 };
         private static readonly string[] ColHead =
         {
             "", "计算机", "分组", "状态", "保护", "暂停还原", "待重启", "缓存", "通道", "上次操作"
@@ -154,20 +155,6 @@ namespace UwfTeacher
             _btnShutdownFleet = BatchBtn("关机", delegate { StartAction("shutdown", "关机"); });
             WinButton[] batchArr = { _btnPauseFleet, _btnResumeFleet, _btnInstallFleet, _btnUninstallFleet, _btnRestartFleet, _btnShutdownFleet };
             for (int i = 0; i < batchArr.Length; i++) batchBtns.Children.Add(batchArr[i]);
-
-            _selectAll = Wui.Check("全选");
-            _selectAll.Margin = new Thickness(Wui.Space.Lg, 0, 0, 0);
-            _selectAll.VerticalAlignment = VerticalAlignment.Center;
-            _selectAll.Click += delegate
-            {
-                bool check = _selectAll.IsChecked == true;
-                foreach (FleetRow r in _rowsByMachine.Values)
-                {
-                    if (r.Item.Visibility == Visibility.Visible) r.Chk.IsChecked = check;
-                }
-                UpdateSelectionCount();
-            };
-            batchBtns.Children.Add(_selectAll);
             batch.Children.Add(batchBtns);
 
             StackPanel filterBar = Wui.HStack();
@@ -201,15 +188,21 @@ namespace UwfTeacher
             tableHost.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
 
             _gridHeader = MakeGridHeader();
-            _gridHeader.SetValue(Grid.RowProperty, 0);
-            _gridHeader.SetResourceReference(Panel.BackgroundProperty, Wui.KCardSub);
-            tableHost.Children.Add(_gridHeader);
+            // 表头带底色画在不带边距的外层 Border 上，铺满卡片全宽（圆角由卡片裁剪）；
+            // 列内容自身保持 12px 左右缩进
+            Border headBand = new Border();
+            headBand.Child = _gridHeader;
+            headBand.SetResourceReference(Panel.BackgroundProperty, Wui.KCardSub);
+            headBand.SetValue(Grid.RowProperty, 0);
+            tableHost.Children.Add(headBand);
 
             _rowsList = new ListBox();
             _rowsList.SetValue(Grid.RowProperty, 1);
             _rowsList.ItemContainerStyle = (Style)Application.Current.Resources["LbItem"];
             _rowsList.HorizontalContentAlignment = HorizontalAlignment.Stretch;
             _rowsList.BorderThickness = new Thickness(0);
+            // 禁用横向滚动：行会被约束在视口宽度内，星号说明列自适应收窄（配 TextTrimming 显示省略号）
+            _rowsList.SetValue(ScrollViewer.HorizontalScrollBarVisibilityProperty, ScrollBarVisibility.Disabled);
             _rowsList.SetResourceReference(Panel.BackgroundProperty, Wui.KCard);
             _rowsList.SelectionChanged += delegate { ShowDetailForSelected(); };
             _rowsList.PreviewMouseRightButtonDown += delegate(object s, MouseButtonEventArgs e)
@@ -330,11 +323,26 @@ namespace UwfTeacher
             head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(ColW[0]) });
             for (int i = 1; i < ColW.Length; i++) head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(ColW[i]) });
             head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            for (int i = 0; i < ColHead.Length; i++)
+            // 第 0 列：全选复选框（无文字），勾选/取消当前显示的全部机器
+            _selectAll = Wui.Check("");
+            _selectAll.HorizontalAlignment = HorizontalAlignment.Center;
+            _selectAll.VerticalAlignment = VerticalAlignment.Center;
+            _selectAll.Margin = new Thickness(0, 0, Wui.Space.Md, 0);
+            _selectAll.Click += delegate
+            {
+                bool check = _selectAll.IsChecked == true;
+                foreach (FleetRow r in _rowsByMachine.Values)
+                {
+                    if (r.Item.Visibility == Visibility.Visible) r.Chk.IsChecked = check;
+                }
+                UpdateSelectionCount();
+            };
+            Grid.SetColumn(_selectAll, 0);
+            head.Children.Add(_selectAll);
+            for (int i = 1; i < ColHead.Length; i++)
             {
                 TextBlock t = Wui.Text(ColHead[i], Wui.SizeTiny, true, Wui.KTextMut);
                 t.Margin = new Thickness(0, 7, Wui.Space.Md, 7);
-                if (i == 0) t.Margin = new Thickness(0, 7, 0, 7);
                 Grid.SetColumn(t, i);
                 head.Children.Add(t);
             }
@@ -398,14 +406,19 @@ namespace UwfTeacher
                 if (fe != null)
                 {
                     TextBlock tb = fe as TextBlock;
-                    if (tb != null) tb.Margin = new Thickness(0, 0, Wui.Space.Md, 0);
+                    if (tb != null)
+                    {
+                        tb.Margin = new Thickness(0, 0, Wui.Space.Md, 0);
+                        tb.TextTrimming = TextTrimming.CharacterEllipsis;   // 超宽显示省略号，不再硬裁
+                    }
                     fe.VerticalAlignment = VerticalAlignment.Center;
                 }
                 Grid.SetColumn(c, i + 1);
                 g.Children.Add(c);
             }
-            // 说明列
+            // 说明列：超出宽度显示省略号，悬停有完整 ToolTip
             r.Note.VerticalAlignment = VerticalAlignment.Center;
+            r.Note.TextTrimming = TextTrimming.CharacterEllipsis;
             Grid.SetColumn(r.Note, ColW.Length);
             g.Children.Add(r.Note);
             g.Height = 34;
@@ -487,7 +500,7 @@ namespace UwfTeacher
             r.Last.SetResourceReference(TextBlock.ForegroundProperty, m.LastAction.Length > 0 ? Wui.KText : Wui.KTextMut);
 
             string note = FleetView.NoteText(m);
-            r.Note.Text = Wui.Short(note, 52);
+            r.Note.Text = note;   // 超宽由 TextTrimming 截断显示省略号，悬停有完整 ToolTip
             r.Item.ToolTip = note;
             r.Note.SetResourceReference(TextBlock.ForegroundProperty,
                 h == FleetHealth.Offline || h == FleetHealth.Unprotected ? Wui.KRed :
