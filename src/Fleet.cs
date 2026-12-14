@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Drawing;
 using System.Globalization;
 using System.IO;
 using System.Net;
@@ -160,25 +159,18 @@ namespace UwfTeacher
             return sb.ToString();
         }
 
-        public static Color ColorOf(FleetHealth h)
+        public static System.Windows.Media.Color ColorOf(FleetHealth h)
         {
             switch (h)
             {
-                case FleetHealth.Protected: return Ui.Green;
-                case FleetHealth.Queued: return Ui.Accent;
-                case FleetHealth.Maintenance: return Ui.Amber;
-                case FleetHealth.Unprotected: return Ui.Red;
-                case FleetHealth.NoUwf: return Ui.Muted;
-                case FleetHealth.Offline: return Ui.Red;
-                default: return Ui.MutedLight;
+                case FleetHealth.Protected: return Wui.ColorOf(Wui.KGreen);
+                case FleetHealth.Queued: return Wui.ColorOf(Wui.KAccent);
+                case FleetHealth.Maintenance: return Wui.ColorOf(Wui.KAmber);
+                case FleetHealth.Unprotected: return Wui.ColorOf(Wui.KRed);
+                case FleetHealth.NoUwf: return Wui.ColorOf(Wui.KTextMut);
+                case FleetHealth.Offline: return Wui.ColorOf(Wui.KRed);
+                default: return Wui.ColorOf(Wui.KTextMut2);
             }
-        }
-
-        public static Color ColorFor(Machine m)
-        {
-            if (m == null) return Ui.MutedLight;
-            if (m.Busy) return Ui.Accent;
-            return ColorOf(Health(m.State));
         }
     }
 
@@ -241,6 +233,9 @@ namespace UwfTeacher
         public int DiskSizeMb = 8192;
         public int DiskWarnMb = 6144;
         public int DiskCritMb = 7680;
+        /// <summary>最近一次成功部署/卸载的便携版完整目录（学生机上的路径）。
+        /// 卸载向导直接预填，保证与安装向导用的是同一个目录，避免多台主机目录不一致。</summary>
+        public string PortDir = "";
     }
 
     public static class Paths
@@ -364,6 +359,7 @@ namespace UwfTeacher
                 s.DiskSizeMb = ClampInt(ParseInt(Node(root, "disksize"), 8192), 1024, 65536);
                 s.DiskWarnMb = ClampInt(ParseInt(Node(root, "diskwarn"), 6144), 0, 65536);
                 s.DiskCritMb = ClampInt(ParseInt(Node(root, "diskcrit"), 7680), 0, 65536);
+                s.PortDir = Node(root, "portdir");
                 string enc = Node(root, "password");
                 if (enc.Length > 0)
                 {
@@ -417,6 +413,7 @@ namespace UwfTeacher
                     w.WriteElementString("disksize", ClampInt(s.DiskSizeMb, 1024, 65536).ToString(CultureInfo.InvariantCulture));
                     w.WriteElementString("diskwarn", ClampInt(s.DiskWarnMb, 0, 65536).ToString(CultureInfo.InvariantCulture));
                     w.WriteElementString("diskcrit", ClampInt(s.DiskCritMb, 0, 65536).ToString(CultureInfo.InvariantCulture));
+                    w.WriteElementString("portdir", s.PortDir ?? "");
                     w.WriteEndElement();
                     w.WriteEndDocument();
                 }
@@ -678,6 +675,7 @@ namespace UwfTeacher
         private CancellationTokenSource _cts;
         private int _done;
         private readonly Control _host;
+        private readonly Func<bool> _aliveCheck;   // 非 WinForms 宿主（WPF）用委托判断存活
 
         public bool Running { get; private set; }
 
@@ -691,8 +689,15 @@ namespace UwfTeacher
             _host = host;
         }
 
+        /// <summary>非 WinForms 宿主：直接给存活判断委托（窗口已关返回 false）。</summary>
+        public FleetRunner(Func<bool> aliveCheck)
+        {
+            _aliveCheck = aliveCheck;
+        }
+
         private bool Alive()
         {
+            if (_aliveCheck != null) return _aliveCheck();
             return _host == null || (!_host.IsDisposed && !_host.Disposing);
         }
 

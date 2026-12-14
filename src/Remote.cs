@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Management;
@@ -424,7 +424,7 @@ namespace UwfTeacher
                 return smb;
             }
 
-            smb.Error = "WMI：" + Ui.Short(wmiError, 100) + "\r\nSMB：" + smb.Error;
+            smb.Error = "WMI：" + Wui.Short(wmiError, 100) + "\r\nSMB：" + smb.Error;
             // 两条通道都没通：不要显示成"走了 SMB"，那会误导排障
             smb.Transport = RemoteTransport.None;
             smb.UwfPresent = wmi != null && wmi.UwfPresent;
@@ -541,7 +541,7 @@ namespace UwfTeacher
                     st.Error = "";
                     return st;
                 }
-                st.Error = "已连上 WMI，但打不开 UWF 接口（" + Ui.Short(ex.Message, 80) + "）。";
+                st.Error = "已连上 WMI，但打不开 UWF 接口（" + Wui.Short(ex.Message, 80) + "）。";
                 return st;
             }
 
@@ -577,7 +577,7 @@ namespace UwfTeacher
                     st.Error = "";
                     return st;
                 }
-                st.Error = "UWF 接口已连上，但读取过滤器状态失败（" + Ui.Short(ex.Message, 70) + "）。";
+                st.Error = "UWF 接口已连上，但读取过滤器状态失败（" + Wui.Short(ex.Message, 70) + "）。";
                 return st;
             }
             if (!filterFound)
@@ -725,7 +725,7 @@ namespace UwfTeacher
             if (!r.Ok)
             {
                 st.Error = r.TimedOut ? "查询超时（" + (timeoutMs / 1000) + " 秒）。" :
-                           "查询失败（退出码 " + r.ExitCode + "）：" + Ui.Short(r.All, 140);
+                           "查询失败（退出码 " + r.ExitCode + "）：" + Wui.Short(r.All, 140);
                 return st;
             }
 
@@ -795,7 +795,7 @@ namespace UwfTeacher
                 }
                 else if (line.StartsWith("ERR="))
                 {
-                    st.Error = "目标机读取 UWF 失败（" + Ui.Short(line.Substring(4), 60) + "）。";
+                    st.Error = "目标机读取 UWF 失败（" + Wui.Short(line.Substring(4), 60) + "）。";
                 }
             }
 
@@ -1537,7 +1537,7 @@ namespace UwfTeacher
             }
             if (r.ExitCode != 0 && r.All.Trim().Length == 0)
             {
-                error = Ui.Short(r.All.Length > 0 ? r.All : "执行扫描脚本失败", 200);
+                error = Wui.Short(r.All.Length > 0 ? r.All : "执行扫描脚本失败", 200);
                 return list;
             }
 
@@ -2018,7 +2018,7 @@ namespace UwfTeacher
             }
             catch (Exception ex)
             {
-                p.Error = Ui.Short(ex.Message, 100);
+                p.Error = Wui.Short(ex.Message, 100);
                 return p;
             }
 
@@ -2084,7 +2084,7 @@ namespace UwfTeacher
                 else
                 {
                     p.ReadFailed = true;
-                    p.Error = "已连上 WMI，但读不到 UWF（" + Ui.Short(ex.Message, 70) + "）";
+                    p.Error = "已连上 WMI，但读不到 UWF（" + Wui.Short(ex.Message, 70) + "）";
                 }
             }
             return p;
@@ -2124,7 +2124,7 @@ namespace UwfTeacher
             {
                 wmiError = ex.Message;
             }
-            sb.AppendLine((wmi ? "√" : "×") + " WMI 连接：" + (wmi ? "正常" : "失败（" + Ui.Short(wmiError, 70) + "）"));
+            sb.AppendLine((wmi ? "√" : "×") + " WMI 连接：" + (wmi ? "正常" : "失败（" + Wui.Short(wmiError, 70) + "）"));
 
             bool uwf = false;
             bool noUwf = false;
@@ -2147,11 +2147,11 @@ namespace UwfTeacher
             }
             if (uwf) sb.AppendLine("√ 远程 UWF 接口：可用（走 WMI 快通道）");
             else if (noUwf) sb.AppendLine("— 远程 UWF 接口：目标机没有 UWF 组件（不是企业版 / 教育版，或未启用）");
-            else sb.AppendLine("— 远程 UWF 接口：不可用（将改用 SMB 通道）" + (uwfError.Length > 0 ? "（" + Ui.Short(uwfError, 70) + "）" : ""));
+            else sb.AppendLine("— 远程 UWF 接口：不可用（将改用 SMB 通道）" + (uwfError.Length > 0 ? "（" + Wui.Short(uwfError, 70) + "）" : ""));
 
             RemoteState st = Query(t, 40000);
             sb.AppendLine((st.Ok ? "√" : "×") + " 状态读取：" +
-                          (st.Ok ? "成功，通道 " + st.TransportText + (st.UwfPresent ? "" : "，目标机没有 UWF") : "失败（" + Ui.Short(st.Error, 90) + "）"));
+                          (st.Ok ? "成功，通道 " + st.TransportText + (st.UwfPresent ? "" : "，目标机没有 UWF") : "失败（" + Wui.Short(st.Error, 90) + "）"));
 
             string hint = st.Ok ? "" : st.ErrorHint;
             if (hint.Length > 0)

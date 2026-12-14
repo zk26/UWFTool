@@ -40,8 +40,14 @@ Write-Host ('version : ' + $oldVer + ' -> ' + $newVer)
 $out = Join-Path $dist 'UWFtool.exe'
 $files = Get-ChildItem -Path $src -Filter *.cs | ForEach-Object { $_.FullName }
 
-$cskin = Join-Path $root 'lib\CSkin\CSkin.dll'
-if (-not (Test-Path $cskin)) { throw "找不到 $cskin" }
+# WPF 程序集在 GAC，csc 用简单名解析不到，这里按 GAC 目录解析完整路径
+function Resolve-GacDll([string]$name) {
+    foreach ($gac in @("$env:WINDIR\Microsoft.NET\assembly\GAC_64", "$env:WINDIR\Microsoft.NET\assembly\GAC_32", "$env:WINDIR\Microsoft.NET\assembly\GAC_MSIL")) {
+        $hit = Get-ChildItem -Path $gac -Recurse -Filter "$name.dll" -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($hit) { return $hit.FullName }
+    }
+    throw "GAC 里找不到 $name.dll（需要 .NET Framework 4.x）"
+}
 
 $cscArgs = @(
     '/nologo',
@@ -53,11 +59,12 @@ $cscArgs = @(
     "/out:$out",
     '/r:System.dll',
     '/r:System.Core.dll',
-    '/r:System.Drawing.dll',
-    '/r:System.Windows.Forms.dll',
     '/r:System.Management.dll',
     '/r:System.ServiceProcess.dll',
-    "/r:$cskin"
+    ('/r:' + (Resolve-GacDll 'WindowsBase')),
+    ('/r:' + (Resolve-GacDll 'PresentationCore')),
+    ('/r:' + (Resolve-GacDll 'PresentationFramework')),
+    ('/r:' + (Resolve-GacDll 'System.Xaml'))
 ) + $files
 
 $icon = Join-Path $root 'assets\app.ico'
@@ -71,14 +78,7 @@ if (Test-Path -LiteralPath $logoRes) { $cscArgs = @("/resource:$logoRes,logo.png
 & $csc $cscArgs
 if ($LASTEXITCODE -ne 0) { throw "编译失败，退出码 $LASTEXITCODE" }
 
-# CSkin 是外部控件库，随 exe 一起分发（AntdUI 已收编为自绘 UiToast，不再引用）
-# 程序正在运行时目标文件会被占用：大小一致就跳过复制，避免整个编译白白失败
-$distSkin = Join-Path $dist 'CSkin.dll'
-$needSkin = $true
-if (Test-Path $distSkin) {
-    if ((Get-Item $distSkin).Length -eq (Get-Item $cskin).Length) { $needSkin = $false }
-}
-if ($needSkin) { Copy-Item $cskin $distSkin -Force }
+# 渲染层已迁移 WPF：不再引用 CSkin / WinForms / System.Drawing，单 exe 零外部依赖
 
 # ---------------------------------------------------------------- 签名
 # 目标：UAC 上显示发布者「小可」，而不是“未知发布者”。
@@ -146,7 +146,7 @@ if ($check.Status -ne 'Valid') {
 }
 
 Write-Host "已生成：$out"
-Get-Item $out, $distSkin, $cerPath | Select-Object Name, Length, LastWriteTime | Format-List
+Get-Item $out, $cerPath | Select-Object Name, Length, LastWriteTime | Format-List
 
 # ---------------------------------------------------------------- 打包（可选）
 if ($Package) {
@@ -156,7 +156,6 @@ if ($Package) {
     if (Test-Path $pkg) { Remove-Item $pkg -Recurse -Force }
     New-Item -ItemType Directory -Force -Path $pkg | Out-Null
     Copy-Item $out (Join-Path $pkg 'UWFtool.exe') -Force
-    Copy-Item $distSkin (Join-Path $pkg 'CSkin.dll') -Force
     Copy-Item $cerPath (Join-Path $pkg 'UWFtool.cer') -Force
     foreach ($doc in @('README.md', '快速上手.txt')) {
         $p = Join-Path $root $doc

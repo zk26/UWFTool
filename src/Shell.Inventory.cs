@@ -1,0 +1,810 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using WinButton = System.Windows.Controls.Button;
+
+namespace UwfTeacher
+{
+    /// <summary>机器清单页（WPF 版）：添加/导入/扫描 + 连接账号设置 + 清单表。</summary>
+    public partial class WShell
+    {
+        private ListBox _invList;
+        private TextBox _invUser;
+        private TextBox _invPass;
+        private TextBox _invParallel;
+        private TextBlock _invCount;
+        private Border _credHost;
+        private WinButton _acctBtn;
+
+        // ------------------------------------------------------------------ page
+
+        private Grid BuildInventoryPage()
+        {
+            Grid page = new Grid();
+            page.Margin = new Thickness(Wui.Space.Xxl, Wui.Space.Md, Wui.Space.Xxl, Wui.Space.Lg);
+            page.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });   // 动作栏（两行）
+            page.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });   // 账号设置（可收起）
+            page.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });  // 清单表
+
+            // ---- 动作栏
+            StackPanel bar = new StackPanel();
+            bar.SetValue(Grid.RowProperty, 0);
+            bar.Margin = new Thickness(0, Wui.Space.Sm, 0, Wui.Space.Md);
+
+            StackPanel bar1 = Wui.HStack();
+            _invCount = Wui.Text("已配置 0 台", Wui.SizeH2, true, Wui.KText);
+            _invCount.VerticalAlignment = VerticalAlignment.Center;
+            _invCount.Margin = new Thickness(0, 0, Wui.Space.Xl, 0);
+            bar1.Children.Add(_invCount);
+            WinButton add = BarBtn("手动添加", delegate { AddMachines(); }, true);
+            WinButton addRange = BarBtn("按编号添加", delegate { AddMachineRange(); }, false);
+            WinButton import = BarBtn("从文件导入", delegate { ImportMachines(); }, false);
+            WinButton scan = BarBtn("扫描网段", delegate { ScanSubnet(); }, false);
+            _acctBtn = BarBtn("账号设置", delegate { ToggleCredPanel(); }, false);
+            WinButton del = Wui.DangerButton("删除所选");
+            del.Padding = BarPad();
+            del.Margin = new Thickness(Wui.Space.Xl, 0, Wui.Space.Sm, 0);
+            del.Click += delegate { DeleteSelectedMachines(); };
+            WinButton clear = Wui.DangerButton("清空清单");
+            clear.Padding = BarPad();
+            clear.Click += delegate
+            {
+                if (_fleet.Count == 0) return;
+                if (!Confirm("清空机器清单", "将从清单中移除全部 " + _fleet.Count + " 台计算机（不会影响机器本身）。\r\n\r\n确定继续？")) return;
+                _fleet.Clear();
+                AfterFleetChanged();
+            };
+            WinButton[] row1 = { add, addRange, import, scan, _acctBtn, del, clear };
+            for (int i = 0; i < row1.Length; i++) bar1.Children.Add(row1[i]);
+            bar.Children.Add(bar1);
+
+            StackPanel bar2 = Wui.HStack();
+            bar2.Margin = new Thickness(0, Wui.Space.Md, 0, 0);
+            TextBlock hint = Wui.Text("双击行可编辑分组与备注", Wui.SizeTiny, false, Wui.KTextMut);
+            hint.VerticalAlignment = VerticalAlignment.Center;
+            hint.Margin = new Thickness(0, 0, Wui.Space.Xl, 0);
+            bar2.Children.Add(hint);
+            WinButton check = BarBtn("连接体检", delegate { DiagnoseChecked(); }, false);
+            WinButton diagAll = BarBtn("全部体检", delegate { DiagnoseMachines(new List<Machine>(_fleet)); }, false);
+            WinButton exportList = BarBtn("导出清单", delegate { ExportMachines(); }, false);
+            check.Margin = new Thickness(0, 0, Wui.Space.Sm, 0);
+            diagAll.Margin = new Thickness(0, 0, Wui.Space.Sm, 0);
+            bar2.Children.Add(check);
+            bar2.Children.Add(diagAll);
+            bar2.Children.Add(exportList);
+            bar.Children.Add(bar2);
+            page.Children.Add(bar);
+
+            // ---- 账号设置（默认收起）
+            Border credCard = new Border();
+            credCard.SetValue(Grid.RowProperty, 1);
+            credCard.CornerRadius = new CornerRadius(Wui.Radius.Card);
+            credCard.BorderThickness = new Thickness(1);
+            credCard.Padding = new Thickness(Wui.Space.Lg, Wui.Space.Md, Wui.Space.Lg, Wui.Space.Md);
+            credCard.Margin = new Thickness(0, 0, 0, Wui.Space.Md);
+            credCard.Visibility = Visibility.Collapsed;
+            credCard.SetResourceReference(Border.BackgroundProperty, Wui.KCard);
+            credCard.SetResourceReference(Border.BorderBrushProperty, Wui.KBorder);
+            _credHost = credCard;
+
+            StackPanel credRow = Wui.HStack();
+            TextBlock ul = Wui.Text("用户名", Wui.SizeCap, false, Wui.KTextMut);
+            ul.VerticalAlignment = VerticalAlignment.Center;
+            credRow.Children.Add(ul);
+            _invUser = Wui.Input();
+            _invUser.Width = 150;
+            _invUser.Margin = new Thickness(Wui.Space.Sm, 0, Wui.Space.Lg, 0);
+            ToolTipService.SetToolTip(_invUser, "工作组填「计算机名\\管理员」，域环境填「域\\账号」");
+            credRow.Children.Add(_invUser);
+            TextBlock pl = Wui.Text("密码", Wui.SizeCap, false, Wui.KTextMut);
+            pl.VerticalAlignment = VerticalAlignment.Center;
+            credRow.Children.Add(pl);
+            _invPass = Wui.Input();
+            _invPass.Width = 140;
+            _invPass.Margin = new Thickness(Wui.Space.Sm, 0, Wui.Space.Lg, 0);
+            _invPass.FontFamily = Wui.MonoFamily;
+            credRow.Children.Add(_invPass);
+            TextBlock nl = Wui.Text("并发数", Wui.SizeCap, false, Wui.KTextMut);
+            nl.VerticalAlignment = VerticalAlignment.Center;
+            credRow.Children.Add(nl);
+            _invParallel = Wui.Input("12");
+            _invParallel.Width = 56;
+            _invParallel.Margin = new Thickness(Wui.Space.Sm, 0, Wui.Space.Lg, 0);
+            ToolTipService.SetToolTip(_invParallel, "同时连接的机器数上限（1–32）");
+            credRow.Children.Add(_invParallel);
+            WinButton save = Wui.PrimaryButton("保存账号");
+            save.Padding = BarPad();
+            save.Margin = new Thickness(0, 0, Wui.Space.Lg, 0);
+            ToolTipService.SetToolTip(save, "清单与账号保存在：" + Paths.DataDir + "（换教师机复制整个文件夹）");
+            save.Click += delegate
+            {
+                _settings.User = (_invUser.Text ?? "").Trim();
+                _settings.Password = _invPass.Text ?? "";
+                int parallel;
+                if (!int.TryParse(_invParallel.Text.Trim(), out parallel)) parallel = 12;
+                _settings.Parallel = Math.Max(1, Math.Min(32, parallel));
+                if (!SettingsStore.Save(_settings))
+                {
+                    Log.Error("连接账号没能保存到磁盘。");
+                    Wui.Message(this, "保存失败", "保存失败：账号设置没能写入磁盘（详见操作日志）。\r\n\r\n密码没能加密保存，请重试。");
+                    return;
+                }
+                Log.Info("已保存连接账号（密码用当前用户密钥加密保存在本机）。");
+                Wui.Message(this, "完成", "已保存。\r\n\r\n密码使用 Windows 的 DPAPI 加密，只有当前 Windows 账号能解密。");
+            };
+            credRow.Children.Add(save);
+            TextBlock credTip = Wui.Text("全部机器共用；密码 DPAPI 加密、仅本机可解", Wui.SizeTiny, false, Wui.KTextMut2);
+            credTip.VerticalAlignment = VerticalAlignment.Center;
+            credRow.Children.Add(credTip);
+            credCard.Child = credRow;
+            page.Children.Add(credCard);
+
+            // ---- 清单卡
+            StackPanel body;
+            Border listCard = Wui.Card("机器清单", out body, Wui.KAccent);
+            listCard.SetValue(Grid.RowProperty, 2);
+
+            Grid listHost = new Grid();
+            listHost.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            listHost.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+
+            Grid head = new Grid();
+            head.SetValue(Grid.RowProperty, 0);
+            head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(190) });
+            head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(110) });
+            head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            TextBlock h0 = Wui.Text("计算机名 / IP", Wui.SizeTiny, true, Wui.KTextMut);
+            h0.Margin = new Thickness(0, 0, Wui.Space.Md, 6);
+            Grid.SetColumn(h0, 0);
+            head.Children.Add(h0);
+            TextBlock h1 = Wui.Text("分组", Wui.SizeTiny, true, Wui.KTextMut);
+            h1.Margin = new Thickness(0, 0, Wui.Space.Md, 6);
+            Grid.SetColumn(h1, 1);
+            head.Children.Add(h1);
+            TextBlock h2 = Wui.Text("备注", Wui.SizeTiny, true, Wui.KTextMut);
+            h2.Margin = new Thickness(0, 0, 0, 6);
+            Grid.SetColumn(h2, 2);
+            head.Children.Add(h2);
+            listHost.Children.Add(head);
+
+            _invList = new ListBox();
+            _invList.SetValue(Grid.RowProperty, 1);
+            _invList.ItemContainerStyle = (Style)Application.Current.Resources["LbItem"];
+            _invList.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            _invList.BorderThickness = new Thickness(0);
+            _invList.SetResourceReference(Panel.BackgroundProperty, Wui.KCardSub);
+            _invList.MouseDoubleClick += delegate
+            {
+                if (_invList.SelectedItems.Count == 1) EditSelectedMachine();
+            };
+            listHost.Children.Add(_invList);
+            body.Children.Add(listHost);
+            page.Children.Add(listCard);
+
+            return page;
+        }
+
+        private static Thickness BarPad()
+        {
+            return new Thickness(12, 5, 12, 6);
+        }
+
+        private static WinButton BarBtn(string text, Action onClick, bool primary)
+        {
+            WinButton b = primary ? Wui.PrimaryButton(text) : Wui.Button(text);
+            b.Padding = BarPad();
+            b.Click += delegate { onClick(); };
+            return b;
+        }
+
+        private void ToggleCredPanel()
+        {
+            bool show = _credHost.Visibility != Visibility.Visible;
+            _credHost.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            _acctBtn.Content = show ? "收起设置" : "账号设置";
+        }
+
+        // ------------------------------------------------------------------ 清单刷新
+
+        private void RefreshInventory()
+        {
+            if (_invList == null) return;
+            _invList.Items.Clear();
+            for (int i = 0; i < _fleet.Count; i++)
+            {
+                Machine m = _fleet[i];
+                Grid g = new Grid();
+                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(190) });
+                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(110) });
+                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                TextBlock c0 = Wui.Text(m.Name, Wui.SizeBody, false, Wui.KText);
+                c0.Margin = new Thickness(0, 0, Wui.Space.Md, 0);
+                TextBlock c1 = Wui.Text(m.Group, Wui.SizeBody, false, Wui.KTextMut);
+                c1.Margin = new Thickness(0, 0, Wui.Space.Md, 0);
+                TextBlock c2 = Wui.Text(m.Note, Wui.SizeBody, false, Wui.KTextMut);
+                Grid.SetColumn(c0, 0);
+                Grid.SetColumn(c1, 1);
+                Grid.SetColumn(c2, 2);
+                g.Children.Add(c0);
+                g.Children.Add(c1);
+                g.Children.Add(c2);
+                g.Height = 30;
+                ListBoxItem it = new ListBoxItem();
+                it.Style = (Style)Application.Current.Resources["LbItem"];
+                it.Content = g;
+                it.Tag = m;
+                _invList.Items.Add(it);
+            }
+            _invCount.Text = "已配置 " + _fleet.Count + " 台";
+            // 只在输入框为空时回填：切页刷新不能把老师刚输入、还没点“保存账号设置”的账号冲掉
+            if ((_invUser.Text ?? "").Trim().Length == 0) _invUser.Text = _settings.User;
+            if ((_invPass.Text ?? "").Length == 0) _invPass.Text = _settings.Password;
+            _invParallel.Text = Math.Max(1, Math.Min(32, _settings.Parallel)).ToString();
+        }
+
+        /// <summary>
+        /// 远程安装前的母盘检查闸口：以本机实测结果为准，不再用"用户说他确认过了"放行。
+        /// </summary>
+        private bool EnsureMasterChecks()
+        {
+            List<AuditResult> results = MasterAudit.HasFresh ? MasterAudit.Last : null;
+            if (results == null)
+            {
+                // 母盘检查十几项、每项最坏几秒：放后台 + 遮罩
+                WaitWindow busy = ShowWait("正在检查母盘条件", "正在逐项检查 WMI / 共享 / 防火墙 / UWF…");
+                List<AuditResult>[] slot = new List<AuditResult>[1];
+                System.Threading.SynchronizationContext ui = System.Threading.SynchronizationContext.Current;
+                System.Threading.Tasks.Task.Factory.StartNew(delegate
+                {
+                    try { slot[0] = MasterAudit.RunAll(); }
+                    catch (Exception ex) { Log.Error("母盘检查异常：" + ex.Message); }
+                }).ContinueWith(delegate
+                {
+                    Action done = delegate { busy.CloseFromOwner(); };
+                    if (ui != null) ui.Post(delegate { try { done(); } catch { } }, null);
+                    else try { done(); } catch { }
+                });
+                busy.ShowDialog();
+                results = slot[0];
+                if (results == null) results = new List<AuditResult>();
+            }
+
+            AuditVerdict v = MasterAudit.Verdict(results);
+            if (v.RemoteReady) return true;
+
+            StringBuilder tips = new StringBuilder();
+            foreach (AuditResult r in results)
+            {
+                if (!r.Ok && r.Required && !string.Equals(r.Category, MasterAudit.CatMaster, StringComparison.Ordinal))
+                    tips.AppendLine("• " + r.Name + "：" + Wui.Short(r.Message, 70));
+            }
+
+            if (Wui.Confirm(this, "母盘放行检查",
+                "母盘放行检查没有通过：\r\n\r\n" + v.Headline + "\r\n\r\n" + tips +
+                "\r\n没放行就做母盘，对拷后会出现「全部连不上、装不进软件」。\r\n\r\n" +
+                "点「确定」去「母盘放行检查」处理（推荐）；点「取消」先不管，继续远程安装。"))
+            {
+                SelectPage(2);
+                return false;
+            }
+            Log.Warn("母盘放行检查未通过，用户选择继续：" + Wui.Short(v.Detail, 200));
+            return true;
+        }
+
+        /// <summary>允许 IP，或只含字母/数字/-/_/. 的主机名；挡住带空格、分号之类的脏数据。</summary>
+        private static bool IsValidHost(string host)
+        {
+            System.Net.IPAddress addr;
+            if (System.Net.IPAddress.TryParse(host, out addr)) return true;
+            if (host.Length == 0 || host.Length > 63) return false;
+            foreach (char c in host)
+            {
+                if (!(char.IsLetterOrDigit(c) || c == '-' || c == '_' || c == '.')) return false;
+            }
+            return true;
+        }
+
+        private void AfterFleetChanged()
+        {
+            _byName.Clear();
+            foreach (Machine m in _fleet) _byName[m.Name] = m;
+            if (!FleetStore.Save(_fleet))
+                Log.Warn("机器清单没能保存到磁盘：本次改动只在内存里，重启后会丢。");
+            RebuildGrid();
+            RefreshInventory();
+            UpdateFleetStats();
+        }
+
+        // ------------------------------------------------------------------ 添加 / 导入 / 导出
+
+        private void AddMachines()
+        {
+            Window w = new Window();
+            Grid body;
+            Wui.Frame(w, "手动添加学生机", out body, 460, 0, false);
+            w.SizeToContent = SizeToContent.Height;
+            Wui.Center(w, IsVisible ? this : null);
+
+            StackPanel p = new StackPanel();
+            p.Margin = new Thickness(Wui.Space.Xxl, Wui.Space.Sm, Wui.Space.Xxl, Wui.Space.Xxl);
+            p.Children.Add(Wui.Text("学生机 IP / 计算机名", Wui.SizeCap, true, Wui.KText));
+            TextBox ip = Wui.Input();
+            ip.Margin = new Thickness(0, Wui.Space.Xs, 0, Wui.Space.Md);
+            p.Children.Add(ip);
+            p.Children.Add(Wui.Text("此学生机管理员账号（留空则使用默认账号）", Wui.SizeCap, true, Wui.KText));
+            TextBox user = Wui.Input();
+            user.Margin = new Thickness(0, Wui.Space.Xs, 0, Wui.Space.Md);
+            p.Children.Add(user);
+            p.Children.Add(Wui.Text("密码", Wui.SizeCap, true, Wui.KText));
+            TextBox pass = Wui.Input();
+            pass.FontFamily = Wui.MonoFamily;
+            pass.Margin = new Thickness(0, Wui.Space.Xs, 0, Wui.Space.Md);
+            p.Children.Add(pass);
+            p.Children.Add(Wui.Text("分组（可选）", Wui.SizeCap, true, Wui.KText));
+            TextBox group = Wui.Input();
+            group.Margin = new Thickness(0, Wui.Space.Xs, 0, Wui.Space.Lg);
+            p.Children.Add(group);
+
+            StackPanel btns = Wui.HStack();
+            btns.HorizontalAlignment = HorizontalAlignment.Right;
+            WinButton ok = Wui.PrimaryButton("添加学生机");
+            ok.Padding = BarPad();
+            ok.Margin = new Thickness(0, 0, Wui.Space.Sm, 0);
+            WinButton cancel = Wui.Button("取消");
+            cancel.Padding = BarPad();
+            btns.Children.Add(ok);
+            btns.Children.Add(cancel);
+            p.Children.Add(btns);
+            body.Children.Add(p);
+
+            bool okClicked = false;
+            ok.Click += delegate { okClicked = true; w.Close(); };
+            cancel.Click += delegate { w.Close(); };
+            w.ShowDialog();
+            if (!okClicked) return;
+
+            string host = ip.Text.Trim();
+            if (host.Length == 0) { Wui.Message(this, "提示", "请输入学生机 IP 或计算机名。"); return; }
+            if (!IsValidHost(host))
+            {
+                Wui.Message(this, "提示", "计算机名只能包含字母、数字、- 和 _，最长 63 个字符；也可以直接填 IP 地址。\r\n\r\n" +
+                                "带空格、分号等字符的名字会被当成非法主机名，连接必然失败。");
+                return;
+            }
+            Machine existing;
+            if (_byName.TryGetValue(host, out existing))
+            {
+                existing.User = user.Text.Trim();
+                existing.Password = pass.Text;
+                if (group.Text.Trim().Length > 0) existing.Group = group.Text.Trim();
+                Log.Info("更新学生机独立连接账号：" + host);
+            }
+            else
+            {
+                Machine m = new Machine();
+                m.Name = host;
+                m.User = user.Text.Trim();
+                m.Password = pass.Text;
+                m.Group = group.Text.Trim();
+                _fleet.Add(m);
+                _byName[host] = m;
+                Log.Info("手动添加学生机：" + host);
+            }
+            AfterFleetChanged();
+            SelectPage(0);
+        }
+
+        private int MergeNames(string text, string group, string note)
+        {
+            int added = 0;
+            foreach (string raw in SplitNames(text))
+            {
+                string name = raw.Trim();
+                if (name.Length == 0) continue;
+                if (_byName.ContainsKey(name)) continue;
+                Machine m = new Machine();
+                m.Name = name;
+                m.Group = group ?? "";
+                m.Note = note ?? "";
+                _fleet.Add(m);
+                _byName[name] = m;
+                added++;
+            }
+            if (added > 0) Log.Info("添加了 " + added + " 台计算机。");
+            return added;
+        }
+
+        private IEnumerable<string> SplitNames(string text)
+        {
+            if (text == null) yield break;
+            foreach (string line in text.Replace("\r", "\n").Split('\n'))
+            {
+                foreach (string part in line.Split(new char[] { ',', '，', ';', '；', '\t', ' ' }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    yield return part;
+                }
+            }
+        }
+
+        private static int ParseNum(TextBox t, int def)
+        {
+            int v;
+            if (!int.TryParse((t.Text ?? "").Trim(), out v)) return def;
+            return v;
+        }
+
+        private void AddMachineRange()
+        {
+            Window w = new Window();
+            Grid body;
+            Wui.Frame(w, "按编号批量添加", out body, 500, 0, false);
+            w.SizeToContent = SizeToContent.Height;
+            Wui.Center(w, IsVisible ? this : null);
+
+            StackPanel p = new StackPanel();
+            p.Margin = new Thickness(Wui.Space.Xxl, Wui.Space.Sm, Wui.Space.Xxl, Wui.Space.Xxl);
+
+            Grid row1 = new Grid();
+            row1.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row1.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row1.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row1.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            TextBlock l1 = Wui.Text("名称前缀", Wui.SizeCap, false, Wui.KTextMut);
+            Grid.SetColumn(l1, 0);
+            row1.Children.Add(l1);
+            TextBox prefix = Wui.Input("PC-");
+            prefix.Width = 130;
+            prefix.Margin = new Thickness(Wui.Space.Sm, 0, Wui.Space.Lg, 0);
+            Grid.SetColumn(prefix, 1);
+            row1.Children.Add(prefix);
+            TextBlock l2 = Wui.Text("起始", Wui.SizeCap, false, Wui.KTextMut);
+            Grid.SetColumn(l2, 2);
+            row1.Children.Add(l2);
+            TextBox from = Wui.Input("1");
+            from.Width = 60;
+            from.Margin = new Thickness(Wui.Space.Sm, 0, 0, 0);
+            Grid.SetColumn(from, 3);
+            row1.Children.Add(from);
+            p.Children.Add(row1);
+
+            Grid row2 = new Grid();
+            row2.Margin = new Thickness(0, Wui.Space.Sm, 0, 0);
+            row2.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row2.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row2.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row2.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            TextBlock l3 = Wui.Text("结束", Wui.SizeCap, false, Wui.KTextMut);
+            Grid.SetColumn(l3, 0);
+            row2.Children.Add(l3);
+            TextBox to = Wui.Input("50");
+            to.Width = 60;
+            to.Margin = new Thickness(Wui.Space.Sm, 0, Wui.Space.Lg, 0);
+            Grid.SetColumn(to, 1);
+            row2.Children.Add(to);
+            TextBlock l4 = Wui.Text("编号位数（2 → PC-01）", Wui.SizeCap, false, Wui.KTextMut);
+            Grid.SetColumn(l4, 2);
+            row2.Children.Add(l4);
+            TextBox digits = Wui.Input("2");
+            digits.Width = 56;
+            digits.Margin = new Thickness(Wui.Space.Sm, 0, Wui.Space.Lg, 0);
+            Grid.SetColumn(digits, 3);
+            row2.Children.Add(digits);
+            p.Children.Add(row2);
+
+            Grid row3 = new Grid();
+            row3.Margin = new Thickness(0, Wui.Space.Sm, 0, 0);
+            row3.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row3.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            TextBlock l5 = Wui.Text("分组", Wui.SizeCap, false, Wui.KTextMut);
+            Grid.SetColumn(l5, 0);
+            row3.Children.Add(l5);
+            TextBox group = Wui.Input("机房1");
+            group.Margin = new Thickness(Wui.Space.Sm, 0, 0, 0);
+            Grid.SetColumn(group, 1);
+            row3.Children.Add(group);
+            p.Children.Add(row3);
+
+            TextBlock preview = Wui.Text("", Wui.SizeTiny, false, Wui.KTextMut);
+            preview.Margin = new Thickness(0, Wui.Space.Md, 0, Wui.Space.Lg);
+            p.Children.Add(preview);
+
+            Action update = delegate
+            {
+                int a = Math.Max(1, ParseNum(from, 1));
+                int b = Math.Max(1, ParseNum(to, 50));
+                int d = Math.Max(1, Math.Min(4, ParseNum(digits, 2)));
+                preview.Text = "将添加：" + prefix.Text + a.ToString("D" + d) + " … " + prefix.Text + b.ToString("D" + d);
+            };
+            prefix.TextChanged += delegate { update(); };
+            from.TextChanged += delegate { update(); };
+            to.TextChanged += delegate { update(); };
+            digits.TextChanged += delegate { update(); };
+            update();
+
+            StackPanel btns = Wui.HStack();
+            btns.HorizontalAlignment = HorizontalAlignment.Right;
+            WinButton ok = Wui.PrimaryButton("添加");
+            ok.Padding = BarPad();
+            ok.Margin = new Thickness(0, 0, Wui.Space.Sm, 0);
+            WinButton cancel = Wui.Button("取消");
+            cancel.Padding = BarPad();
+            btns.Children.Add(ok);
+            btns.Children.Add(cancel);
+            p.Children.Add(btns);
+            body.Children.Add(p);
+
+            bool okClicked = false;
+            ok.Click += delegate { okClicked = true; w.Close(); };
+            cancel.Click += delegate { w.Close(); };
+            w.ShowDialog();
+            if (!okClicked) return;
+
+            int a2 = Math.Max(1, ParseNum(from, 1)), b2 = Math.Max(1, ParseNum(to, 50));
+            int d2 = Math.Max(1, Math.Min(4, ParseNum(digits, 2)));
+            if (b2 < a2) { Wui.Message(this, "提示", "结束编号不能小于起始编号。"); return; }
+            StringBuilder sb = new StringBuilder();
+            for (int i = a2; i <= b2; i++) sb.AppendLine(prefix.Text + i.ToString("D" + d2));
+            int added = MergeNames(sb.ToString(), group.Text.Trim(), "");
+            Log.Info("按编号添加 " + added + " 台计算机。");
+            AfterFleetChanged();
+        }
+
+        private void ImportMachines()
+        {
+            Microsoft.Win32.OpenFileDialog dlg = new Microsoft.Win32.OpenFileDialog();
+            dlg.Title = "导入机器清单";
+            dlg.Filter = "文本 / CSV|*.txt;*.csv|所有文件|*.*";
+            if (dlg.ShowDialog(this) != true) return;
+
+            int added = 0;
+            string[] lines = File.ReadAllLines(dlg.FileName, Encoding.UTF8);
+            foreach (string raw in lines)
+            {
+                string line = raw.Trim();
+                if (line.Length == 0) continue;
+                if (line.StartsWith("#")) continue;
+                string[] parts = line.Split(new char[] { ',', '\t', ';' });
+                string name = parts.Length > 0 ? parts[0].Trim() : "";
+                if (name.Length == 0) continue;
+                if (name == "计算机" || string.Equals(name, "name", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(name, "计算机名", StringComparison.OrdinalIgnoreCase)) continue;
+                if (_byName.ContainsKey(name)) continue;
+                Machine m = new Machine();
+                m.Name = name;
+                m.Group = parts.Length > 1 ? parts[1].Trim() : "";
+                m.Note = parts.Length > 2 ? parts[2].Trim() : "";
+                _fleet.Add(m);
+                _byName[name] = m;
+                added++;
+            }
+            Log.Info("从文件导入 " + added + " 台计算机：" + dlg.FileName);
+            Wui.Message(this, "完成", "导入了 " + added + " 台计算机。");
+            AfterFleetChanged();
+        }
+
+        private void ExportMachines()
+        {
+            Microsoft.Win32.SaveFileDialog dlg = new Microsoft.Win32.SaveFileDialog();
+            dlg.FileName = "机器清单.csv";
+            dlg.Filter = "CSV 文件|*.csv";
+            if (dlg.ShowDialog(this) != true) return;
+            StringBuilder sb = new StringBuilder();
+            sb.AppendLine("计算机,分组,备注");
+            foreach (Machine m in _fleet) sb.AppendLine(Csv(m.Name) + "," + Csv(m.Group) + "," + Csv(m.Note));
+            File.WriteAllText(dlg.FileName, sb.ToString(), new UTF8Encoding(true));
+            Log.Info("已导出机器清单：" + dlg.FileName);
+        }
+
+        private List<Machine> SelectedInventoryMachines()
+        {
+            List<Machine> list = new List<Machine>();
+            foreach (object o in _invList.SelectedItems)
+            {
+                ListBoxItem it = o as ListBoxItem;
+                if (it != null && it.Tag is Machine) list.Add((Machine)it.Tag);
+            }
+            return list;
+        }
+
+        private void DeleteSelectedMachines()
+        {
+            List<Machine> sel = SelectedInventoryMachines();
+            if (sel.Count == 0) { Wui.Message(this, "提示", "请先在列表中选择要删除的计算机。"); return; }
+            if (!Confirm("删除计算机", "将从清单中移除 " + sel.Count + " 台计算机（不影响机器本身）。")) return;
+            foreach (Machine m in sel) _fleet.Remove(m);
+            AfterFleetChanged();
+        }
+
+        private void EditSelectedMachine()
+        {
+            List<Machine> sel = SelectedInventoryMachines();
+            if (sel.Count != 1) { Wui.Message(this, "提示", "请选择一台计算机。"); return; }
+            Machine m = sel[0];
+
+            string group = WuiPrompt("修改分组", "计算机：" + m.Name, m.Group);
+            if (group == null) return;
+            string note = WuiPrompt("修改备注", "计算机：" + m.Name, m.Note);
+            if (note == null) return;
+            m.Group = group;
+            m.Note = note;
+            AfterFleetChanged();
+        }
+
+        // ------------------------------------------------------------------ 扫描网段
+
+        private void ScanSubnet()
+        {
+            Window w = new Window();
+            Grid body;
+            Wui.Frame(w, "扫描网段", out body, 500, 0, false);
+            w.SizeToContent = SizeToContent.Height;
+            Wui.Center(w, IsVisible ? this : null);
+
+            StackPanel p = new StackPanel();
+            p.Margin = new Thickness(Wui.Space.Xxl, Wui.Space.Sm, Wui.Space.Xxl, Wui.Space.Xxl);
+
+            Grid row1 = new Grid();
+            row1.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row1.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row1.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            TextBlock l1 = Wui.Text("网段前缀（写到第三段，例如 192.168.1.）", Wui.SizeCap, false, Wui.KTextMut);
+            Grid.SetColumn(l1, 0);
+            row1.Children.Add(l1);
+            TextBlock l2 = Wui.Text("起始", Wui.SizeCap, false, Wui.KTextMut);
+            Grid.SetColumn(l2, 1);
+            row1.Children.Add(l2);
+            TextBlock l3 = Wui.Text("结束", Wui.SizeCap, false, Wui.KTextMut);
+            l3.Margin = new Thickness(Wui.Space.Lg, 0, 0, 0);
+            Grid.SetColumn(l3, 2);
+            row1.Children.Add(l3);
+            p.Children.Add(row1);
+
+            Grid row2 = new Grid();
+            row2.Margin = new Thickness(0, Wui.Space.Xs, 0, 0);
+            row2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row2.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row2.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            TextBox prefix = Wui.Input();
+            List<string> local = WDiscoveryWindow.LocalPrefixes();
+            prefix.Text = local.Count > 0 ? local[0] : "192.168.1.";
+            Grid.SetColumn(prefix, 0);
+            row2.Children.Add(prefix);
+            TextBox from = Wui.Input("1");
+            from.Width = 60;
+            from.Margin = new Thickness(Wui.Space.Sm, 0, 0, 0);
+            Grid.SetColumn(from, 1);
+            row2.Children.Add(from);
+            TextBox to = Wui.Input("254");
+            to.Width = 60;
+            to.Margin = new Thickness(Wui.Space.Lg, 0, 0, 0);
+            Grid.SetColumn(to, 2);
+            row2.Children.Add(to);
+            p.Children.Add(row2);
+
+            CheckBox resolve = Wui.Check("尝试解析计算机名（慢）");
+            resolve.Margin = new Thickness(0, Wui.Space.Md, 0, Wui.Space.Sm);
+            p.Children.Add(resolve);
+
+            TextBlock hintTxt = Wui.Wrap(Wui.Text(
+                "先 ping，再探 445 / 135 端口，最后用 ARP 兜底：禁 ping 的机器也能被发现。", Wui.SizeTiny, false, Wui.KTextMut));
+            p.Children.Add(hintTxt);
+
+            ProgressBar bar = new ProgressBar();
+            bar.Style = (Style)Application.Current.Resources["Progress"];
+            bar.Height = 5;
+            bar.Minimum = 0;
+            bar.Maximum = 100;
+            bar.Visibility = Visibility.Collapsed;
+            bar.Margin = new Thickness(0, Wui.Space.Md, 0, 0);
+            p.Children.Add(bar);
+
+            TextBlock status = Wui.Text("", Wui.SizeTiny, false, Wui.KTextMut);
+            status.Margin = new Thickness(0, Wui.Space.Sm, 0, Wui.Space.Lg);
+            p.Children.Add(status);
+
+            StackPanel btns = Wui.HStack();
+            WinButton start = Wui.PrimaryButton("开始扫描");
+            start.Padding = BarPad();
+            start.Margin = new Thickness(0, 0, Wui.Space.Sm, 0);
+            WinButton close = Wui.Button("关闭");
+            close.Padding = BarPad();
+            btns.Children.Add(start);
+            btns.Children.Add(close);
+            p.Children.Add(btns);
+            body.Children.Add(p);
+
+            close.Click += delegate { w.Close(); };
+            start.Click += delegate
+            {
+                string pf = prefix.Text.Trim();
+                if (!pf.EndsWith(".")) pf += ".";
+                int i1 = Math.Max(1, Math.Min(254, ParseNum(from, 1)));
+                int i2 = Math.Max(1, Math.Min(254, ParseNum(to, 254)));
+                if (i1 > i2) { Wui.Message(w, "提示", "起始不能大于结束。"); return; }
+
+                // 前缀写错（多写一段、乱码）时别白扫 254 个地址
+                System.Net.IPAddress probeAddr;
+                if (!System.Net.IPAddress.TryParse(pf + "1", out probeAddr) ||
+                    probeAddr.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork)
+                {
+                    Wui.Message(w, "提示", "网段格式不对，只能写到第三段再加点，例如：192.168.1.");
+                    return;
+                }
+                bool needNames = resolve.IsChecked == true;
+                start.IsEnabled = false;
+                bar.Visibility = Visibility.Visible;
+                bar.Value = 0;
+                status.Text = "扫描中…";
+
+                // 扫描放后台线程：界面保持可响应，进度与结果封送回 UI 线程
+                System.Threading.SynchronizationContext ui = System.Threading.SynchronizationContext.Current;
+                System.Threading.Tasks.Task.Factory.StartNew(delegate
+                {
+                    List<string> found = null;
+                    Exception scanErr = null;
+                    try
+                    {
+                        found = SubnetScanner.Scan(pf, i1, i2, needNames,
+                            delegate(int done, int total, string curIp)
+                            {
+                                int pct = Math.Min(100, done * 100 / Math.Max(1, total));
+                                if (ui != null) ui.Post(delegate
+                                {
+                                    if (_closed) return;
+                                    bar.Value = pct;
+                                    // 显示正在扫哪个 IP：两百多个地址扫几十秒，只有一个百分比看着像卡死
+                                    status.Text = "正在探测 " + curIp + "…（" + done + " / " + total + "）";
+                                }, null);
+                            },
+                            delegate { return _closed || !w.IsLoaded; });
+                    }
+                    catch (Exception ex)
+                    {
+                        scanErr = ex;
+                    }
+                    List<string> result = found;
+                    Exception err = scanErr;
+                    if (ui == null) return;
+                    ui.Post(delegate
+                    {
+                        if (_closed || !w.IsLoaded) return;
+                        start.IsEnabled = true;
+                        bar.Visibility = Visibility.Collapsed;
+                        if (err != null)
+                        {
+                            status.Text = "扫描失败。";
+                            Wui.Message(w, "提示", "扫描失败：" + err.Message);
+                            return;
+                        }
+                        status.Text = "找到 " + (result == null ? 0 : result.Count) + " 台在线主机。";
+                        if (result == null) return;
+                        int added = 0;
+                        foreach (string item in result)
+                        {
+                            string[] parts = item.Split('|');
+                            string name = parts[0];
+                            if (_byName.ContainsKey(name)) continue;
+                            Machine m = new Machine();
+                            m.Name = name;
+                            m.Group = "扫描 " + pf + "x";
+                            if (parts.Length > 1 && !string.Equals(parts[0], parts[1], StringComparison.OrdinalIgnoreCase)) m.Note = parts[1];
+                            _fleet.Add(m);
+                            _byName[name] = m;
+                            added++;
+                        }
+                        Log.Info("扫描 " + pf + " 段，找到 " + result.Count + " 台，新增 " + added + " 台。");
+                        AfterFleetChanged();
+                        w.Close();
+                        Wui.Message(this, "完成", "扫描完成：在线 " + result.Count + " 台，新增 " + added + " 台。");
+                    }, null);
+                });
+            };
+            w.ShowDialog();
+        }
+    }
+}

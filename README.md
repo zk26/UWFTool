@@ -452,12 +452,12 @@ UWFtool.exe --master 检查结果.txt
 
 ```
 uwf-teacher/
-├─ dist/UWFtool.exe            成品（需和 CSkin.dll 放同一目录）
+├─ dist/UWFtool.exe            成品（单文件，零外部 DLL）
 ├─ dist/UWFtool.cer            发布者公钥证书（其他电脑上手动信任用）
 ├─ 快速上手.txt                一页纸速查
 ├─ tools/启用远程管理.cmd      学生机跑一次的准备脚本
 ├─ tools/trust-publisher.cmd  双击一次 → UAC 显示发布者「小可」
-├─ src/                        源码（C# / WinForms，.NET Framework 4.x）
+├─ src/                        源码（C# / WPF 纯代码无 XAML，.NET Framework 4.x；业务层与渲染层分离）
 ├─ assets/app.ico              图标
 ├─ docs/                       界面截图
 ├─ build.ps1                   重新编译（系统自带 csc，无需 Visual Studio）
@@ -504,6 +504,7 @@ certutil -addstore -f TrustedPublisher dist\UWFtool.cer
 
 ## 11. 版本与作者
 
+- v4.1.89：**渲染层整体迁移 WPF（纯代码，无 XAML）+ 移除全部第三方 UI 依赖**。8 个页面、全部对话框、搜索学生机、远程安装/卸载两个向导全部用 WPF 重写（设计系统 `Wui`：Token 色板 / 图标 / 控件工厂 / 窗体框架，亮暗主题整本字典切换）；**业务层零改动**（Remote / FleetRunner / Uwf / MasterAudit / SubnetScanner 原样复用，FleetRunner 以 `Func<bool> aliveCheck` 对接 WPF 线程模型）。性能：主窗与向导改为非透明无边框（原"分层窗口 + 大半径软件阴影"整窗每帧 CPU 合成导致卡顿），窗口合成走 GPU；滚动条统一 6px 细条（横竖两套模板）。视觉：新 logo（主色圆角块 + 白盾 + 镂空对勾，侧栏 / 关于页 / 弹窗标题栏共用）、亮色主题侧栏跟随主题、弹窗统一实测居中（修"最大化时居中到还原坐标"的 WPF 坑）、选中行加深。功能：便携版卸载新增"所有主机目录必须完全相同"硬提醒（安装成功后自动记住目录并在卸载向导预填）；总览列表修复"机器存在但列表空白"（迁移漏掉的建行调用）。**依赖瘦身**：移除 CSkin / WinForms / System.Drawing（21 个旧 UI 文件删除），exe 969KB→707KB，零外部 DLL；CLI 精简为 `--status / --uwf / --master`（`--shot / --audit / --dumpui` 随旧 UI 移除）。
 - v4.1.37：**文字位置与按钮边框修复（对照用户 10 张截图逐处修复）**——① Card 卡片标题与 StatCard 标签改为矩形模式垂直居中（点模式 DrawText 的 VerticalCenter 不生效导致全部贴顶，7 个页面统一修复）；② WinForms / CSkin 两类按钮边框色从 Border 提升为 BorderStrong（原色在白底上几乎不可见，像"没边框"）；③ 顶栏月亮主题按钮补 1px 边框与刷新按钮风格统一；④ 磁盘卷保护空状态副文字改为居中（原来左对齐与居中图标脱节）；⑤ 机房总览表格「暂停还原/待重启/通道」列加宽消除表头折行；⑥ 机器清单「手动添加…」去掉多余省略号。
 - v4.1.36：**空状态推广（skill 驱动 R4 第二批）**——磁盘与缓存页「磁盘卷保护」卡在未启用 / 读不到卷信息时，显示图标 + 主副文字的居中空状态（替代一行灰字），标题旁状态 Pill 同步显示「未启用」；设计 skill 同步补「迭代轮次执行规范」（发布七步清单沉淀）与 §4.0 对照表更新。
 - v4.1.35：**焦点环 + 空状态（skill 驱动 R1/R4）**——① 侧边栏导航支持 Tab 键盘焦点，聚焦项画 8px 圆角焦点环（Primary @ 20% alpha，规格 §4.8 键盘可访问性落地）；② 新增 `UiEmptyState` 空状态组件：44px 线性图标 + 主文字 + 副文字垂直居中、Huge 留白，替代"一行灰字"；机房总览空机列表已接入（图标随主题变色）。

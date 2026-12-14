@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -753,7 +753,7 @@ namespace UwfTeacher
 
         private static string Short(string text, int max)
         {
-            return Ui.Short(text, max);
+            return Wui.Short(text, max);
         }
 
         // ---------------------------------------------------------------- 一键修复
@@ -835,7 +835,7 @@ namespace UwfTeacher
             log.AppendLine("· " + file + " " + args);
             if (!string.IsNullOrEmpty(output))
             {
-                string one = Ui.Short(output, 120);
+                string one = Wui.Short(output, 120);
                 if (one.Length > 0) log.AppendLine("    " + one);
             }
         }
