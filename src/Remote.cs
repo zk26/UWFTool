@@ -1606,9 +1606,17 @@ namespace UwfTeacher
                     "$ErrorActionPreference='Stop'\r\n" +
                     "$done='" + dir + "\\" + doneName + "'\r\n" +
                     "$img='" + dir + "\\" + imgName + "'\r\n" +
+                    "$bmp='" + dir + "\\" + imgName.Replace('.', '_') + "_set.bmp'\r\n" +
                     "try{\r\n" +
+                    "if(-not (Test-Path $img)){ throw ('壁纸文件不存在：' + $img) }\r\n" +
                     "Set-ItemProperty -Path 'HKCU:\\Control Panel\\Desktop' -Name WallpaperStyle -Value '" + ws + "' -Type String\r\n" +
                     "Set-ItemProperty -Path 'HKCU:\\Control Panel\\Desktop' -Name TileWallpaper -Value '" + tile + "' -Type String\r\n" +
+                    // PNG / GIF / 部分 JPG 直接喂给 SystemParametersInfo 会失败（表现为壁纸变黑），
+                    // 统一用 GDI+ 转成 BMP 再设，BMP 是桌面壁纸支持最稳的格式
+                    "Add-Type -AssemblyName System.Drawing\r\n" +
+                    "$im=[System.Drawing.Image]::FromFile($img)\r\n" +
+                    "$im.Save($bmp, [System.Drawing.Imaging.ImageFormat]::Bmp)\r\n" +
+                    "$im.Dispose()\r\n" +
                     "$def=@\"\r\n" +
                     "using System;\r\n" +
                     "using System.Runtime.InteropServices;\r\n" +
@@ -1618,7 +1626,8 @@ namespace UwfTeacher
                     "}\r\n" +
                     "\"@\r\n" +
                     "Add-Type -TypeDefinition $def\r\n" +
-                    "[UwfWp]::SystemParametersInfo(20, 0, $img, 3) | Out-Null\r\n" +
+                    "$ok=[UwfWp]::SystemParametersInfo(20, 0, $bmp, 3)\r\n" +
+                    "if(-not $ok){ throw 'SystemParametersInfo 设置失败：系统拒绝了这张图（转 BMP 后仍失败，多半是用户会话状态异常）' }\r\n" +
                     "Set-Content -Path $done -Value 'OK'\r\n" +
                     "}catch{\r\n" +
                     "Set-Content -Path $done -Value ('ERR: ' + $_.Exception.Message)\r\n" +
@@ -1725,6 +1734,15 @@ namespace UwfTeacher
             {
                 try { File.Delete(Path.Combine(root, f)); } catch { }
             }
+            // 设置用的 BMP 中转文件也清掉（SPI 已把图转存进 Windows 主题目录）
+            try
+            {
+                foreach (string f in Directory.GetFiles(root, "uwf_wallpaper*_set.bmp"))
+                {
+                    try { File.Delete(f); } catch { }
+                }
+            }
+            catch { }
         }
 
         // ---------------------------------------------------------------- actions

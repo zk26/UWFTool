@@ -218,6 +218,8 @@ PrivilegesRequired=admin
 SetupIconFile=assets\app.ico
 UninstallDisplayIcon={app}\UWFtool.exe
 Uninstallable=yes
+; 安装向导展示许可协议页
+LicenseFile=LICENSE.txt
 ; 覆盖安装时用 Restart Manager 关掉还在运行的旧版，避免文件被占用导致替换失败
 CloseApplications=force
 RestartApplications=no
@@ -226,9 +228,14 @@ RestartApplications=no
 ; 安装向导整体简中化（语言文件来自 D:\ibuild 备好的 InnoSetup6\Languages）
 Name: "chinesesimplified"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
 
+[Tasks]
+; 桌面快捷方式做成可选任务，向导里让用户自己勾选（默认勾上，不想用桌面图标的可以取消）
+Name: "desktopicon"; Description: "创建桌面快捷方式(&D)"; GroupDescription: "附加图标："
+
 [Files]
 Source: "dist\UWFtool.exe"; DestDir: "{app}"
 Source: "dist\UWFtool.cer"; DestDir: "{app}"
+Source: "LICENSE.txt"; DestDir: "{app}"
 Source: "README.md"; DestDir: "{app}"; Flags: skipifsourcedoesntexist
 Source: "快速上手.txt"; DestDir: "{app}"; Flags: skipifsourcedoesntexist
 Source: "tools\trust-publisher.cmd"; DestDir: "{app}"; DestName: "信任发布者.cmd"
@@ -237,14 +244,16 @@ Source: "tools\trust-publisher.ps1"; DestDir: "{app}"
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\UWFtool.exe"
 Name: "{group}\卸载 {#MyAppName}"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\UWFtool.exe"
+Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\UWFtool.exe"; Tasks: desktopicon
 
 [Run]
 ; 静默信任发布者证书：让 UAC 显示发布者「小可」
 Filename: "certutil"; Parameters: "-user -addstore TrustedPublisher ""{app}\UWFtool.cer"""; Flags: runhidden
 Filename: "certutil"; Parameters: "-user -addstore Root ""{app}\UWFtool.cer"""; Flags: runhidden
-; 不能加 skipifsilent：自动更新走 /SILENT 静默安装，加了就装完不启动，用户以为更新失败
-Filename: "{app}\UWFtool.exe"; Description: "启动 {#MyAppName}"; Flags: nowait postinstall
+; 不能加 skipifsilent：自动更新走 /SILENT 静默安装，加了就装完不启动，用户以为更新失败。
+; 必须加 runascurrentuser（以安装器的提权身份启动）：postinstall 默认按原用户启动，
+; 程序 manifest 要求管理员，直接 CreateProcess 会报 740“请求的操作需要提升”。
+Filename: "{app}\UWFtool.exe"; Description: "启动 {#MyAppName}"; Flags: nowait postinstall runascurrentuser
 
 [UninstallDelete]
 Type: files; Name: "{app}\UWFtool.cer"

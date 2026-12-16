@@ -61,6 +61,14 @@ namespace UwfTeacher
         private TextBlock _machineCount;
         private Border _busyPill;
 
+        /// <summary>壁纸模式：流程一样（关还原 → 重启 → 等在线 → 分发 → 恢复还原 → 重启），
+        /// 只是第 4 阶段把“装软件”换成“把一张图片设成桌面壁纸”。</summary>
+        private readonly bool _wallpaperMode;
+        private string _wpPresetPath = "";
+        private int _wpPresetStyle;
+        private TextBox _wpPath;
+        private Wui.Dropdown _wpStyle;
+
         private class StepUi
         {
             public Grid Row;
@@ -77,14 +85,31 @@ namespace UwfTeacher
         }
 
         public WInstallWizard(List<Machine> machines, AppSettings settings, Func<Machine, RemoteTarget> targetFactory, bool preselectAll)
+            : this(machines, settings, targetFactory, preselectAll, false)
+        {
+        }
+
+        /// <summary>打开换壁纸向导：可以预置图片路径与适应方式（来自换壁纸页）。</summary>
+        public static WInstallWizard ForWallpaper(List<Machine> machines, AppSettings settings,
+            Func<Machine, RemoteTarget> targetFactory, bool preselectAll, string imagePath, int styleIndex)
+        {
+            WInstallWizard w = new WInstallWizard(machines, settings, targetFactory, preselectAll, true);
+            w._wpPresetPath = imagePath ?? "";
+            w._wpPresetStyle = styleIndex;
+            return w;
+        }
+
+        private WInstallWizard(List<Machine> machines, AppSettings settings, Func<Machine, RemoteTarget> targetFactory,
+            bool preselectAll, bool wallpaperMode)
         {
             _candidates = new List<Machine>(machines);
             _settings = settings;
             _targetFactory = targetFactory;
-            Title = "远程安装向导";
+            _wallpaperMode = wallpaperMode;
+            Title = _wallpaperMode ? "远程换壁纸向导" : "远程安装向导";
 
             Grid outer;
-            Wui.Frame(this, "远程安装向导", out outer, 1000, 840, true, false);
+            Wui.Frame(this, Title, out outer, 1000, 840, true, false);
 
             // 内容整体滚动：内容超窗（小屏 / 分辨率低）时底部日志与按钮不再被裁出窗外
             StackPanel body = new StackPanel();
@@ -92,7 +117,9 @@ namespace UwfTeacher
             outer.Children.Add(Wui.Scroll(body));
 
             // 顶部说明
-            TextBlock intro = Wui.Wrap(Wui.Text("勾好目标机器、选好软件来源，点「开始安装」后自动依次执行 6 个阶段：关闭保护 → 重启 → 等待在线 → 分发安装 → 恢复还原 → 重启生效。", Wui.SizeCap, false, Wui.KTextMut));
+            TextBlock intro = Wui.Wrap(Wui.Text(_wallpaperMode
+                ? "勾好目标机器，点「开始换壁纸」后自动依次执行 6 个阶段：关闭还原 → 重启 → 等待在线 → 分发并设置壁纸 → 恢复还原 → 重启生效。壁纸在保护关闭期间写入，重启还原后不会消失。"
+                : "勾好目标机器、选好软件来源，点「开始安装」后自动依次执行 6 个阶段：关闭保护 → 重启 → 等待在线 → 分发安装 → 恢复还原 → 重启生效。", Wui.SizeCap, false, Wui.KTextMut));
             intro.LineHeight = 17;
             intro.Margin = new Thickness(0, 0, 0, Wui.Space.Md);
             body.Children.Add(intro);
@@ -173,10 +200,11 @@ namespace UwfTeacher
             mcBody.Children.Add(mSv);
             body.Children.Add(mcCard);
 
-            // ---------------- 软件来源卡
+            // ---------------- 软件来源卡（壁纸模式换成壁纸来源）
             StackPanel scBody;
-            Border scCard = Wui.Card("软件来源", out scBody, null);
-            BuildInstallControls(scBody);
+            Border scCard = Wui.Card(_wallpaperMode ? "壁纸来源" : "软件来源", out scBody, null);
+            if (_wallpaperMode) BuildWallpaperControls(scBody);
+            else BuildInstallControls(scBody);
             body.Children.Add(scCard);
 
             // ---------------- 执行阶段卡
@@ -185,7 +213,7 @@ namespace UwfTeacher
             _s1 = MakePhase(1, "关闭保护（暂停还原）");
             _s2 = MakePhase(2, "重启机器");
             _s3 = MakePhase(3, "等待在线，确认保护已关");
-            _s4 = MakePhase(4, "分发并安装软件");
+            _s4 = MakePhase(4, _wallpaperMode ? "分发并设置壁纸" : "分发并安装软件");
             _s5 = MakePhase(5, "恢复还原（重新开启保护）");
             _s6 = MakePhase(6, "重启生效（完成）");
             StepUi[] phaseRows = new StepUi[] { _s1, _s2, _s3, _s4, _s5, _s6 };
@@ -237,7 +265,7 @@ namespace UwfTeacher
             _cancelButton.Click += delegate { OnCancelClick(); };
             Grid.SetColumn(_cancelButton, 1);
             foot.Children.Add(_cancelButton);
-            _startButton = Wui.PrimaryButton("开始安装");
+            _startButton = Wui.PrimaryButton(_wallpaperMode ? "开始换壁纸" : "开始安装");
             _startButton.Padding = new Thickness(20, 8, 20, 9);
             _startButton.Margin = new Thickness(Wui.Space.Sm, 0, 0, 0);
             _startButton.Click += delegate { OnStartClick(); };
@@ -249,7 +277,9 @@ namespace UwfTeacher
             _startButton.VerticalAlignment = VerticalAlignment.Center;
             tip.VerticalAlignment = VerticalAlignment.Center;
 
-            LogLine("向导已就绪，共 " + _candidates.Count + " 台计算机。勾好机器与软件来源后点「开始安装」。");
+            LogLine(_wallpaperMode
+                ? "向导已就绪，共 " + _candidates.Count + " 台计算机。勾好机器、选好图片后点「开始换壁纸」。"
+                : "向导已就绪，共 " + _candidates.Count + " 台计算机。勾好机器与软件来源后点「开始安装」。");
             SetStatus(_s1, "等待", Wui.KTextMut);
             SetStatus(_s2, "等待", Wui.KTextMut);
             SetStatus(_s3, "等待", Wui.KTextMut);
@@ -573,10 +603,106 @@ namespace UwfTeacher
             if (_runner != null && _runner.Running) return;
             List<Machine> t = Checked();
             if (t.Count == 0) { Wui.Message(this, "提示", "请先勾选计算机。"); return; }
-            string plan = _modePortable.IsChecked == true ? PreparePortablePlan() : PrepareInstallerPlan();
+            string plan;
+            if (_wallpaperMode) plan = PrepareWallpaperPlan();
+            else plan = _modePortable.IsChecked == true ? PreparePortablePlan() : PrepareInstallerPlan();
             if (plan == null) return;
             if (!ConfirmStart(t, plan)) return;
             StartAuto();
+        }
+
+        private string PrepareWallpaperPlan()
+        {
+            string file = (_wpPath.Text ?? "").Trim();
+            if (file.Length == 0) { Wui.Message(this, "提示", "请选择一张教师机上的图片。"); return null; }
+            if (!File.Exists(file)) { Wui.Message(this, "提示", "图片不存在：" + file); return null; }
+            return "图片：" + file + "\r\n适应方式：" + WallpaperStyleLabel(_wpStyle.SelectedIndex);
+        }
+
+        private static string[] WallpaperStyleLabels()
+        {
+            return new string[]
+            {
+                "填充（铺满屏幕，比例不变，可能裁掉边缘）",
+                "适应（完整显示，比例不变，可能留黑边）",
+                "拉伸（铺满屏幕，比例可能变形）",
+                "居中（按原图大小，四周可能露底）",
+                "平铺（小图重复铺满屏幕）"
+            };
+        }
+
+        private static string WallpaperStyleLabel(int index)
+        {
+            string[] a = WallpaperStyleLabels();
+            return index >= 0 && index < a.Length ? a[index] : a[0];
+        }
+
+        private static string WallpaperStyleKey(int index)
+        {
+            switch (index)
+            {
+                case 1: return "fit";
+                case 2: return "stretch";
+                case 3: return "center";
+                case 4: return "tile";
+                default: return "fill";
+            }
+        }
+
+        private void BuildWallpaperControls(StackPanel host)
+        {
+            TextBlock desc = Wui.Wrap(Wui.Text(
+                "选一张教师机上的图片，分发给勾选的机器并设为桌面壁纸。壁纸在保护关闭期间写入磁盘，恢复还原并重启后仍然保留。",
+                Wui.SizeCap, false, Wui.KTextMut));
+            desc.LineHeight = 17;
+            host.Children.Add(desc);
+
+            Grid row = new Grid();
+            row.Margin = new Thickness(0, Wui.Space.Md, 0, 0);
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            TextBlock l = Wui.Text("图片", Wui.SizeBody, false, Wui.KText);
+            l.VerticalAlignment = VerticalAlignment.Center;
+            l.Margin = new Thickness(0, 0, Wui.Space.Sm, 0);
+            row.Children.Add(l);
+            _wpPath = Wui.Input();
+            _wpPath.Text = _wpPresetPath;
+            Grid.SetColumn(_wpPath, 1);
+            row.Children.Add(_wpPath);
+            WinButton browse = Wui.Button("浏览…");
+            browse.Padding = new Thickness(12, 5, 12, 6);
+            browse.Margin = new Thickness(Wui.Space.Sm, 0, 0, 0);
+            browse.Click += delegate
+            {
+                Microsoft.Win32.OpenFileDialog dlg = new Microsoft.Win32.OpenFileDialog();
+                dlg.Title = "选择壁纸图片";
+                dlg.Filter = "图片文件|*.jpg;*.jpeg;*.png;*.bmp;*.gif|所有文件|*.*";
+                if (dlg.ShowDialog(this) == true)
+                {
+                    _wpPath.Text = dlg.FileName;
+                }
+            };
+            Grid.SetColumn(browse, 2);
+            row.Children.Add(browse);
+            host.Children.Add(row);
+
+            Grid srow = new Grid();
+            srow.Margin = new Thickness(0, Wui.Space.Md, 0, 0);
+            srow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            srow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            TextBlock sl = Wui.Text("适应方式", Wui.SizeBody, false, Wui.KText);
+            sl.VerticalAlignment = VerticalAlignment.Center;
+            srow.Children.Add(sl);
+            _wpStyle = new Wui.Dropdown();
+            _wpStyle.Items = WallpaperStyleLabels();
+            _wpStyle.SetIndex(Math.Max(0, Math.Min(4, (int)_wpPresetStyle)));
+            _wpStyle.Margin = new Thickness(Wui.Space.Lg, 0, 0, 0);
+            _wpStyle.Width = 420;
+            _wpStyle.HorizontalAlignment = HorizontalAlignment.Left;
+            Grid.SetColumn(_wpStyle, 1);
+            srow.Children.Add(_wpStyle);
+            host.Children.Add(srow);
         }
 
         private string PrepareInstallerPlan()
@@ -629,6 +755,7 @@ namespace UwfTeacher
 
         private bool ConfirmStart(List<Machine> t, string plan)
         {
+            if (_wallpaperMode) return ConfirmWallpaperStart(t, plan);
             int n = t.Count;
             string text =
                 "点「确定」后将自动连续执行 6 个阶段（中途不再逐步确认），目标 " + n + " 台计算机。\r\n\r\n" +
@@ -644,6 +771,21 @@ namespace UwfTeacher
                 "【6 重启生效】最后将重启这些计算机，让恢复保护生效；重启后学生机回到全盘保护状态，软件仍在。请确认没有学生正在使用。\r\n\r\n" +
                 "确认开始？";
             return Wui.Confirm(this, "开始自动安装", text);
+        }
+
+        private bool ConfirmWallpaperStart(List<Machine> t, string plan)
+        {
+            int n = t.Count;
+            string text =
+                "点「确定」后将自动连续执行 6 个阶段（中途不再逐步确认），目标 " + n + " 台计算机。\r\n\r\n" +
+                "【1 关闭还原】将给 " + n + " 台机器排队“暂停还原”，重启后系统暂时不再还原，这样壁纸才会写入磁盘；不关还原直接设置，重启后壁纸就会消失。\r\n\r\n" +
+                "【2 重启】这些计算机会立即重启，请确认没有学生正在使用。\r\n\r\n" +
+                "【3 等待在线】重启后机器离线 1–2 分钟，工具会自动等待所有机器重新上线并确认还原已暂停。\r\n\r\n" +
+                "【4 分发壁纸】" + plan + "\r\n壁纸文件会复制到学生机并在已登录的桌面会话里立即生效；机器当前没登录桌面会失败。\r\n\r\n" +
+                "【5 恢复还原】将给 " + n + " 台机器重新开启还原保护，重启后生效。\r\n\r\n" +
+                "【6 重启生效】最后将重启这些计算机，回到全盘还原状态，壁纸仍在。请确认没有学生正在使用。\r\n\r\n" +
+                "确认开始？";
+            return Wui.Confirm(this, "开始自动换壁纸", text);
         }
 
         private void StartAuto()
@@ -665,7 +807,10 @@ namespace UwfTeacher
             else if (idx == 2)
                 RunStep("等待在线", delegate(Machine m) { return WaitOnlineResult(m); }, _s3);
             else if (idx == 3)
-                DoInstall();
+            {
+                if (_wallpaperMode) DoWallpaper();
+                else DoInstall();
+            }
             else if (idx == 4)
                 RunStep("恢复还原", delegate(Machine m) { return Remote.Action(TargetFor(m), "enable", m.State); }, _s5);
             else if (idx == 5)
@@ -703,13 +848,21 @@ namespace UwfTeacher
             _lastDone = "重启生效";
             SetButtons(true);
             RefreshStepState();
-            LogLine("自动流程全部完成：学生机已重启并回到全盘保护状态，刚装的软件仍在。");
-            Wui.Message(this, "安装完成", "6 个阶段全部完成。\r\n\r\n学生机已重启并回到全盘保护状态，刚装的软件仍在。");
+            if (_wallpaperMode)
+            {
+                LogLine("自动流程全部完成：学生机已重启并回到全盘还原状态，桌面壁纸已更换并保留。");
+                Wui.Message(this, "换壁纸完成", "6 个阶段全部完成。\r\n\r\n学生机已重启并回到全盘还原状态，桌面壁纸已更换并保留。");
+            }
+            else
+            {
+                LogLine("自动流程全部完成：学生机已重启并回到全盘保护状态，刚装的软件仍在。");
+                Wui.Message(this, "安装完成", "6 个阶段全部完成。\r\n\r\n学生机已重启并回到全盘保护状态，刚装的软件仍在。");
+            }
         }
 
-        private static string PhaseName(int idx)
+        private string PhaseName(int idx)
         {
-            string[] names = new string[] { "关闭保护", "重启", "等待在线", "分发安装", "恢复还原", "重启生效" };
+            string[] names = new string[] { "关闭保护", "重启", "等待在线", _wallpaperMode ? "分发壁纸" : "分发安装", "恢复还原", "重启生效" };
             return names[idx];
         }
 
@@ -1272,6 +1425,75 @@ namespace UwfTeacher
         {
             if (_modePortable.IsChecked == true) DoPortable();
             else DoInstaller();
+        }
+
+        /// <summary>壁纸模式的第 4 阶段：分发图片并在用户会话里设置桌面壁纸（机器此刻已确认暂停还原）。</summary>
+        private void DoWallpaper()
+        {
+            if (_runner != null && _runner.Running) return;
+            List<Machine> targets = Checked();
+            if (targets.Count == 0) { Wui.Message(this, "提示", "请先勾选计算机。"); return; }
+
+            string file = (_wpPath.Text ?? "").Trim();
+            if (file.Length == 0 || !File.Exists(file))
+            {
+                Wui.Message(this, "提示", "请先选择一张教师机上存在的图片。");
+                return;
+            }
+            string style = WallpaperStyleKey(_wpStyle.SelectedIndex);
+            string fileName = Path.GetFileName(file);
+
+            SetStatus(_s4, "设置中…", Wui.KAccent);
+            SetButtons(false);
+            BeginProgress("准备壁纸 " + fileName);
+            LogLine("开始分发壁纸：" + fileName + " → " + targets.Count + " 台。");
+            ShowBusy("正在分发并设置壁纸",
+                "正在处理 " + targets.Count + " 台计算机（" + fileName + "）。复制图片、设置壁纸都要逐台进行，请等待。",
+                targets.Count);
+
+            int ok = 0, bad = 0;
+            _runner = new FleetRunner(delegate { return !IsGone; });
+            _runner.Parallelism = Math.Max(1, _settings.Parallel);
+            _runner.Started = delegate(Machine m)
+            {
+                UpdateBusy(-1, -1, "开始处理 " + m.Name + "：" + fileName + "…");
+            };
+            _runner.Work = delegate(Machine m)
+            {
+                Beat("正在检查 " + m.Name + " 的还原状态…（" + fileName + "）");
+                string block = ProtectionBlock(m);
+                if (block.Length > 0) { m.LastError = block; return; }
+
+                Beat("正在分发壁纸到 " + m.Name + "…");
+                UwfResult r = Remote.SetWallpaper(TargetFor(m), file, style, 150000,
+                    delegate { return _runner != null && _runner.Cancelled; });
+                m.LastError = r.Ok ? "" : Wui.Short(r.All, 200);
+                if (!r.Ok) PostLog("  × " + m.Name + "：" + m.LastError);
+            };
+            _runner.Completed = delegate(Machine m)
+            {
+                if (m.LastError.Length == 0) { ok++; LogLine("  √ " + m.Name + "：壁纸已设置"); }
+                else { bad++; }
+            };
+            _runner.Progress = delegate(int done, int total)
+            {
+                UpdateBusy(done, total, null);
+            };
+            _runner.Finished = delegate
+            {
+                SetButtons(true);
+                if (_stopAuto) SetStatus(_s4, "已取消", Wui.KAmber);
+                else SetStatus(_s4, "完成 " + ok + " / 失败 " + bad, bad == 0 ? Wui.KGreen : Wui.KAmber);
+                LogLine("壁纸设置结束：成功 " + ok + " 台，失败 " + bad + " 台。");
+                _lastOk = ok;
+                _lastBad = bad;
+                _lastDone = "分发壁纸";
+                if (_autoPhase < 0) RefreshStepState();
+                CloseBusy();
+            };
+            _runner.Start(targets);
+            WaitBusy();
+            HandleBusyCancelled("分发壁纸", _s4);
         }
 
         private void DoInstaller()

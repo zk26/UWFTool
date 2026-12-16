@@ -105,10 +105,9 @@ namespace UwfTeacher
             StackPanel tBody;
             Border tgt = Wui.Card("目标机器", out tBody, null);
             TextBlock tTip = Wui.Wrap(Wui.Text(
-            "对「机房总览」里勾选的机器执行；没有勾选就发给清单里的全部机器。" +
-            "每台机器会通过共享把图片复制过去，再在已登录用户的桌面会话里生效，" +
-            "机器上要能登录学生机账号且该账号已登录桌面。" +
-            "UWF 保护中的机器重启还原后壁纸会消失；想保留就先「暂停还原」再设置。",
+            "点「分发壁纸」打开换壁纸向导，自动执行 6 个阶段：关闭还原 → 重启 → 等待在线 → 分发并设置壁纸 → 恢复还原 → 重启生效。" +
+            "对「机房总览」里勾选的机器执行；没有勾选就发给清单里的全部机器。壁纸在保护关闭期间写入磁盘，恢复还原后仍然保留。" +
+            "机器当前没登录桌面会失败，向导日志里会写明原因。",
             Wui.SizeBody, false, Wui.KTextMut));
             tTip.LineHeight = 20;
             tTip.Margin = new Thickness(0, 0, 0, Wui.Space.Md);
@@ -180,18 +179,6 @@ namespace UwfTeacher
             }
         }
 
-        private static string WallpaperStyleKey(int index)
-        {
-            switch (index)
-            {
-                case 1: return "fit";
-                case 2: return "stretch";
-                case 3: return "center";
-                case 4: return "tile";
-                default: return "fill";
-            }
-        }
-
         private void ApplyWallpaper()
         {
             string img = _wpPath.Text.Trim();
@@ -206,37 +193,23 @@ namespace UwfTeacher
                 Wui.Message(this, "提示", "只支持 jpg / png / bmp / gif 图片文件。");
                 return;
             }
-            string style = WallpaperStyleKey(_wpStyle.SelectedIndex);
 
             List<Machine> targets = CheckedMachines();
-            if (targets.Count == 0) targets = new List<Machine>(_fleet);
+            bool pre = targets.Count > 0;
+            if (!pre) targets = new List<Machine>(_fleet);
             if (targets.Count == 0)
             {
                 Wui.Message(this, "提示", "机器清单还是空的：请先到「机器清单」页添加学生机。");
                 return;
             }
 
-            if (!Wui.Confirm(this, "分发壁纸",
-                "把《" + Path.GetFileName(img) + "》设为 " + targets.Count + " 台机器的桌面壁纸？\r\n\r\n" +
-                "执行中每台机器会复制图片并在已登录的桌面会话里立即生效。")) return;
-
             _settings.WallpaperPath = img;
             SettingsStore.Save(_settings);
 
-            RunBatchAction(targets, "换壁纸", delegate(Machine m)
-            {
-                UwfResult rr = Remote.SetWallpaper(TargetFor(m), img, style, 150000, delegate { return _closed; });
-                if (rr.ExitCode == 0 && rr.StdErr.Length == 0)
-                {
-                    m.StatusText = "已换壁纸";
-                    m.LastError = "";
-                }
-                else
-                {
-                    m.StatusText = "失败";
-                    m.LastError = rr.StdErr;
-                }
-            });
+            // 打开换壁纸向导（与安装向导同一套 6 阶段流程），预置图片和适应方式
+            WInstallWizard wiz = WInstallWizard.ForWallpaper(targets, _settings, TargetFor, pre, img, _wpStyle.SelectedIndex);
+            wiz.Owner = this;
+            wiz.ShowDialog();
         }
     }
 }

@@ -358,6 +358,9 @@ namespace UwfTeacher
 
                 _popup = new Popup();
                 _popup.Placement = PlacementMode.Bottom;
+                // Popup 没加到可视树时 PlacementTarget 为空，会弹到屏幕左上角；
+                // 显式锚到下拉框本体，弹层才会出现在它正下方
+                _popup.PlacementTarget = _face;
                 _popup.StaysOpen = false;
                 _popup.AllowsTransparency = true;
                 Border popCard = new Border();
