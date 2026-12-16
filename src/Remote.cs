@@ -240,11 +240,14 @@ namespace UwfTeacher
         public static bool IsAlive(string host)
         {
             if (Ping(host, 400)) return true;
+            // 端口并行探：串行最坏要 5×260ms，几十台机器叠起来就是一次明显卡顿
             int[] ports = { 445, 135, 139, 3389, 5985 };
-            foreach (int port in ports)
+            int hit = 0;
+            System.Threading.Tasks.Parallel.ForEach(ports, delegate(int port)
             {
-                if (TcpAlive(host, port, 260)) return true;
-            }
+                if (TcpAlive(host, port, 260)) System.Threading.Interlocked.Exchange(ref hit, 1);
+            });
+            if (hit != 0) return true;
             return ArpAlive(host);
         }
 
@@ -386,15 +389,25 @@ namespace UwfTeacher
                 wmi = QueryWmi(t);
                 if (wmi.Ok)
                 {
-                    // 状态“可疑”（显示成待重启 / 未保护磁盘）或 WMI 实例互相矛盾时，用 uwfmgr 文本复核：
-                    // 文本就是管理员在机器上敲 uwfmgr get-config 看到的真相，和 WMI 不一致以文本为准。
-                    // 正常（保护中）的机器不走这一步，刷新 50 台不会变慢。
-                    if (wmi.UwfPresent &&
-                        (wmi.SourceConflict ||
-                         (!wmi.FilterCurrent && wmi.FilterNext) ||
-                         (wmi.FilterCurrent && !wmi.HasProtectedVolume)))
+                    // 状态“可疑”或 WMI 实例互相矛盾时，用 uwfmgr 文本复核：
+                    // 文本就是管理员在机器上敲 uwfmgr get-config 看到的真相。
+                    // 注意：文本复核要起 PowerShell + 每个盘跑一次 uwfmgr，是最慢的一步，
+                    // 只在“当前/下次真的不一致（排队）”或“实例自相矛盾”时才做。
+                    // “过滤器开着却没有卷受保护”不再靠文本复核，改由下面缓存占用的事实判定处理。
+                    if (wmi.UwfPresent && (wmi.SourceConflict || (!wmi.FilterCurrent && wmi.FilterNext)))
                     {
                         VerifyFromText(t, wmi, timeoutMs);
+                    }
+                    // 运行时事实纠错：缓存里已有写入 = 此刻确实在拦截写入（UWF 当前就是启用的）。
+                    // 部分 UWF 版本的 WMI 会把 CurrentEnabled 读成陈旧的 false，
+                    // 结果明明在还原却一直显示“待重启”、总览「保护中」永远是 0。
+                    if (wmi.UwfPresent && !wmi.FilterCurrent && wmi.FilterNext && wmi.Used > 0)
+                    {
+                        wmi.FilterCurrent = true;
+                        wmi.FilterNext = true;
+                        if (wmi.StateFix.Length == 0)
+                            wmi.StateFix = "WMI 报告的过滤器状态与运行时事实不符：缓存已有 " + wmi.Used +
+                                           " MB 重定向写入，说明保护此刻确实在工作，已按事实判定为已开启。";
                     }
                     // 最后一道纠错：缓存占用 > 0 = 写入正被拦截（有卷在保护），
                     // 卷状态却显示“当前没有任何卷受保护”时按运行时事实修正（部分 UWF 版本 WMI 会读到陈旧值）
@@ -412,12 +425,17 @@ namespace UwfTeacher
             RemoteState smb = QuerySmb(t, timeoutMs);
             if (smb.Ok)
             {
-                if (smb.UwfPresent &&
-                    (smb.SourceConflict ||
-                     (!smb.FilterCurrent && smb.FilterNext) ||
-                     (smb.FilterCurrent && !smb.HasProtectedVolume)))
+                if (smb.UwfPresent && (smb.SourceConflict || (!smb.FilterCurrent && smb.FilterNext)))
                 {
                     VerifyFromText(t, smb, timeoutMs);
+                }
+                if (smb.UwfPresent && !smb.FilterCurrent && smb.FilterNext && smb.Used > 0)
+                {
+                    smb.FilterCurrent = true;
+                    smb.FilterNext = true;
+                    if (smb.StateFix.Length == 0)
+                        smb.StateFix = "WMI 报告的过滤器状态与运行时事实不符：缓存已有 " + smb.Used +
+                                       " MB 重定向写入，说明保护此刻确实在工作，已按事实判定为已开启。";
                 }
                 if (Uwf.RepairVolumesFromOverlay(smb.Volumes, smb.FilterCurrent, smb.Used))
                     smb.StateFix = "卷状态已按缓存占用修正：缓存已有 " + smb.Used + " MB 重定向写入，此刻确实在还原。";
@@ -506,7 +524,7 @@ namespace UwfTeacher
             ManagementScope baseScope;
             try
             {
-                baseScope = BuildScope(t, @"root\cimv2", 8);
+                baseScope = BuildScope(t, @"root\cimv2", 5);
             }
             catch (Exception ex)
             {
@@ -529,7 +547,7 @@ namespace UwfTeacher
             ManagementScope scope;
             try
             {
-                scope = BuildScope(t, UwfNs, 8);
+                scope = BuildScope(t, UwfNs, 5);
             }
             catch (Exception ex)
             {
@@ -678,8 +696,16 @@ namespace UwfTeacher
             }
             try
             {
+                bool gotCurrentSession = false;
                 EachMo(scope, "SELECT * FROM UWF_OverlayConfig", delegate(ManagementObject mo)
                 {
+                    // UWF_OverlayConfig 有两个实例：当前会话 / 下次会话（重启后生效）。
+                    // 以当前会话为准——“生效类型”必须反映现在真正在用的缓存，
+                    // 而不是重启后才生效的排队值，否则切换类型的判断会建立在陈旧信息上。
+                    // （WMI 不保证实例枚举顺序：先遇到下次会话实例也要被当前会话覆盖。）
+                    bool cur = Bool(mo, "CurrentSession");
+                    if (gotCurrentSession && !cur) return;
+                    if (cur) gotCurrentSession = true;
                     st.Max = (int)Num(mo, "MaximumSize");
                     object ty = Val(mo, "Type");
                     if (ty != null) st.Type = Convert.ToInt32(ty);
@@ -822,15 +848,17 @@ namespace UwfTeacher
         /// </summary>
         public static string BuildTextStateScript()
         {
+            // 逐行输出（CFGL=/VCFGL= 前缀），不要把整个输出拼成一行：
+            // 解析器靠“当前会话 / 下次会话”标题分节，拼一行会让分节状态机失效。
             StringBuilder ps = new StringBuilder();
             ps.AppendLine("$ErrorActionPreference='Continue'");
-            ps.AppendLine("$cfg = (& uwfmgr.exe get-config 2>&1) -join ' ~ '");
-            ps.AppendLine("'CFG=' + $cfg");
+            ps.AppendLine("$cfg = (& uwfmgr.exe get-config 2>&1)");
+            ps.AppendLine("foreach ($l in @($cfg)) { if ($l) { 'CFGL=' + $l } }");
             ps.AppendLine("foreach ($di in [System.IO.DriveInfo]::GetDrives()) {");
             ps.AppendLine("  if ($di.DriveType -ne 'Fixed') { continue }");
             ps.AppendLine("  $lt = $di.Name.Substring(0,2)");
-            ps.AppendLine("  $t = (& uwfmgr.exe volume get-config $lt 2>&1) -join ' ~ '");
-            ps.AppendLine("  if ($t) { 'VCFG=' + $lt + '|' + $t }");
+            ps.AppendLine("  $t = (& uwfmgr.exe volume get-config $lt 2>&1)");
+            ps.AppendLine("  foreach ($l in @($t)) { if ($l) { 'VCFGL=' + $lt + '|' + $l } }");
             ps.AppendLine("}");
             return ps.ToString();
         }
@@ -849,40 +877,78 @@ namespace UwfTeacher
         /// <summary>用 uwfmgr 文本复核过滤器与卷状态；文本解析出来的值覆盖 WMI（文本是管理员看到的真相）。</summary>
         private static void VerifyFromText(RemoteTarget t, RemoteState st, int timeoutMs)
         {
-            UwfResult r = Exec(t, EncodedPowerShell(BuildTextStateScript()), Math.Min(timeoutMs, 40000));
-            if (!r.Ok || r.All.Length == 0) return;
+            // 文本复核要起 PowerShell + 每个盘跑一次 uwfmgr，是最慢的一步。
+            // 限得太死（<10s）会在慢机器上整步失败、保留 WMI 陈旧值——误报“待重启”。
+            // 只对可疑机器执行这一步，20 秒的预算换得准是划算的。
+            UwfResult r = Exec(t, EncodedPowerShell(BuildTextStateScript()), Math.Min(timeoutMs, 20000));
+            if (!r.Ok || r.All.Length == 0)
+            {
+                if (st.StateFix.Length == 0)
+                    st.StateFix = "uwfmgr 文本复核失败/超时，当前显示的是 WMI 读数（部分版本的 WMI 会把“启用”读成旧的关闭状态）";
+                return;
+            }
 
+            StringBuilder cfg = new StringBuilder();
+            Dictionary<string, StringBuilder> vcfg = new Dictionary<string, StringBuilder>(StringComparer.OrdinalIgnoreCase);
             foreach (string raw in r.All.Split('\n'))
             {
-                string line = raw.Trim();
-                if (line.StartsWith("CFG="))
+                string line = raw.TrimEnd('\r');
+                if (line.StartsWith("CFGL="))
                 {
-                    bool? cur, next;
-                    Uwf.ParseFilterStateText(line.Substring(4).Replace(" ~ ", "\n"), out cur, out next);
-                    if (cur.HasValue) st.FilterCurrent = cur.Value;
-                    if (next.HasValue) st.FilterNext = next.Value;
+                    cfg.AppendLine(line.Substring(5));
                 }
-                else if (line.StartsWith("VCFG="))
+                else if (line.StartsWith("VCFGL="))
                 {
-                    string body = line.Substring(5);
+                    string body = line.Substring(6);
                     int bar = body.IndexOf('|');
                     if (bar <= 0) continue;
                     string letter = body.Substring(0, bar).Trim();
-                    string text = body.Substring(bar + 1).Replace(" ~ ", "\n");
-                    bool? cur, next;
-                    Uwf.ParseVolumeText(text, out cur, out next);
-                    VolumeState v = FindVolume(st, letter, "");
-                    if (v == null)
+                    StringBuilder sb;
+                    if (!vcfg.TryGetValue(letter, out sb))
                     {
-                        v = new VolumeState();
-                        v.Letter = letter;
-                        st.Volumes.Add(v);
-                        st.VolumeInfoKnown = true;
+                        sb = new StringBuilder();
+                        vcfg[letter] = sb;
                     }
-                    if (cur.HasValue) { v.ProtectedCurrent = cur.Value; v.SawCurrentSession = true; }
-                    if (next.HasValue) { v.ProtectedNext = next.Value; v.SawNextSession = true; }
+                    sb.AppendLine(body.Substring(bar + 1));
                 }
             }
+
+            bool corrected = false;
+            if (cfg.Length > 0)
+            {
+                bool? cur, next;
+                Uwf.ParseFilterStateText(cfg.ToString(), out cur, out next);
+                if (cur.HasValue && cur.Value != st.FilterCurrent) corrected = true;
+                if (next.HasValue && next.Value != st.FilterNext) corrected = true;
+                if (cur.HasValue) st.FilterCurrent = cur.Value;
+                if (next.HasValue) st.FilterNext = next.Value;
+            }
+
+            foreach (KeyValuePair<string, StringBuilder> kv in vcfg)
+            {
+                bool? cur, next;
+                Uwf.ParseVolumeText(kv.Value.ToString(), out cur, out next);
+                VolumeState v = FindVolume(st, kv.Key, "");
+                if (v == null)
+                {
+                    v = new VolumeState();
+                    v.Letter = kv.Key;
+                    st.Volumes.Add(v);
+                    st.VolumeInfoKnown = true;
+                }
+                if (cur.HasValue) { v.ProtectedCurrent = cur.Value; v.SawCurrentSession = true; }
+                if (next.HasValue) { v.ProtectedNext = next.Value; v.SawNextSession = true; }
+                // 文本只给出一侧时不要凭空认定“当前没保护”：uwfmgr 的部分版本/语言只在
+                // 单处打印保护状态，把它当成“当前=下次”才不会把正在还原的机器显示成待重启。
+                if (!cur.HasValue && next.HasValue)
+                {
+                    v.ProtectedCurrent = next.Value;
+                    v.SawCurrentSession = true;
+                }
+            }
+
+            if (corrected && st.StateFix.Length == 0)
+                st.StateFix = "WMI 读到的过滤器状态是陈旧值，已按目标机 uwfmgr 实际输出修正。";
         }
 
         public static string BuildStateScript()
@@ -1999,6 +2065,8 @@ namespace UwfTeacher
             public bool NoUwf;
             public bool ReadFailed;
             public bool FilterCurrent;
+            public bool FilterNext;
+            public long OverlayUsedMb = -1;
             public bool Servicing;
             public bool Protected;
             public string Error = "";
@@ -2042,6 +2110,7 @@ namespace UwfTeacher
                     EachMo(uwf, "SELECT * FROM UWF_Filter", delegate(ManagementObject mo)
                     {
                         p.FilterCurrent = Bool(mo, "CurrentEnabled");
+                        p.FilterNext = Bool(mo, "NextEnabled");
                         found = true;
                     });
                 }
@@ -2071,6 +2140,23 @@ namespace UwfTeacher
                 }
                 catch
                 {
+                }
+                try
+                {
+                    EachMo(uwf, "SELECT * FROM UWF_Overlay", delegate(ManagementObject mo)
+                    {
+                        p.OverlayUsedMb = Num(mo, "OverlayConsumption");
+                    });
+                }
+                catch
+                {
+                }
+                // 缓存里已有写入 = 当前确实在拦截写入：部分版本的 WMI 把 CurrentEnabled 读成陈旧的 false，
+                // 只看它会让刚扫进来的机器全部显示“未开启保护”，总览「保护中」永远是 0。
+                if (!p.FilterCurrent && p.FilterNext && p.OverlayUsedMb > 0)
+                {
+                    p.FilterCurrent = true;
+                    p.FilterNext = true;
                 }
                 p.Protected = p.FilterCurrent && !p.Servicing;
             }

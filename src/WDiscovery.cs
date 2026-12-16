@@ -109,6 +109,7 @@ namespace UwfTeacher
             Grid.SetColumn(right, 1);
             top.Children.Add(right);
             body.Children.Add(top);
+            Grid.SetRow(top, 0);
 
             // 列表头 + 列表
             StackPanel table = Wui.VStack();
@@ -119,6 +120,7 @@ namespace UwfTeacher
             ScrollViewer sv = Wui.Scroll(tableCard);
             sv.Margin = new Thickness(Wui.Space.Xxl, 0, Wui.Space.Xxl, 0);
             body.Children.Add(sv);
+            Grid.SetRow(sv, 1);   // 列表区吃剩余高度（Star 行）
 
             // 进度行
             Grid mid = new Grid();
@@ -142,6 +144,7 @@ namespace UwfTeacher
             Grid.SetColumn(_status, 1);
             mid.Children.Add(_status);
             body.Children.Add(mid);
+            Grid.SetRow(mid, 2);
 
             // 底部按钮
             Grid bottom = new Grid();
@@ -176,6 +179,12 @@ namespace UwfTeacher
             _onlyFailed.Checked += delegate { ApplyFilter(); };
             _onlyFailed.Unchecked += delegate { ApplyFilter(); };
 
+            // 每个控件必须显式指定列号：不指定会全落到第 0 列叠在一起（表现为“卡在一起”）
+            Grid.SetColumn(all, 0);
+            Grid.SetColumn(none, 1);
+            Grid.SetColumn(uwfOnly, 2);
+            Grid.SetColumn(_onlyUwf, 3);
+            Grid.SetColumn(_onlyFailed, 4);
             bottom.Children.Add(all);
             bottom.Children.Add(none);
             bottom.Children.Add(uwfOnly);
@@ -195,6 +204,7 @@ namespace UwfTeacher
             Grid.SetColumn(_btnAdd, 6);
             bottom.Children.Add(_btnAdd);
             body.Children.Add(bottom);
+            Grid.SetRow(bottom, 3);
 
             UpdatePreview();
         }
@@ -384,98 +394,126 @@ namespace UwfTeacher
                 List<string> alive = new List<string>();
                 object aliveLock = new object();
                 int pinged = 0;
-                try
-                {
-                    Parallel.ForEach(ips, new ParallelOptions { MaxDegreeOfParallelism = 64, CancellationToken = token }, delegate(string ip)
-                    {
-                        if (Remote.IsAlive(ip)) { lock (aliveLock) alive.Add(ip); }
-                        int n = Interlocked.Increment(ref pinged);
-                        if (n % 6 == 0)
-                        {
-                            int val = n;
-                            string cur = ip;
-                            ui.BeginInvoke(new Action(delegate
-                            {
-                                _bar.Value = Math.Min(_bar.Maximum, val);
-                                _status.Text = "正在探测 " + cur + "…（" + val + " / " + ips.Count + "）";
-                            }));
-                        }
-                    });
-                }
-                catch (OperationCanceledException)
-                {
-                }
-
-                alive.Sort(delegate(string a, string b) { return CompareIp(a, b); });
-
-                ui.Invoke(new Action(delegate
-                {
-                    _bar.Value = 0;
-                    _bar.Maximum = Math.Max(1, alive.Count);
-                    _status.Text = "在线 " + alive.Count + " 台，正在确认哪些装了 UWF…";
-                    foreach (string ip in alive)
-                    {
-                        Host h = new Host();
-                        h.Ip = ip;
-                        _hosts.Add(h);
-                        Row r = MakeRow(h);
-                        _rows[ip] = r;
-                        _list.Children.Add(r.Box);
-                    }
-                }));
-
-                int probed = 0;
                 int uwfCount = 0;
                 int noUwfCount = 0;
                 int failedCount = 0;
+                string fatal = "";
                 try
                 {
-                    Parallel.ForEach(alive, new ParallelOptions { MaxDegreeOfParallelism = 10, CancellationToken = token }, delegate(string ip)
+                    try
                     {
-                        Remote.ProbeResult pr = Remote.Probe(_targetFor(ip), 10);
-                        if (pr.Name.Length == 0 && pr.WmiOk)
+                        Parallel.ForEach(ips, new ParallelOptions { MaxDegreeOfParallelism = 64, CancellationToken = token }, delegate(string ip)
                         {
-                            try
+                            if (Remote.IsAlive(ip)) { lock (aliveLock) alive.Add(ip); }
+                            int n = Interlocked.Increment(ref pinged);
+                            if (n % 6 == 0)
                             {
-                                string host = Dns.GetHostEntry(ip).HostName;
-                                int dot = host.IndexOf('.');
-                                pr.Name = dot > 0 ? host.Substring(0, dot) : host;
+                                int val = n;
+                                string cur = ip;
+                                ui.BeginInvoke(new Action(delegate
+                                {
+                                    _bar.Value = Math.Min(_bar.Maximum, val);
+                                    _status.Text = "正在探测 " + cur + "…（" + val + " / " + ips.Count + "）";
+                                }));
                             }
-                            catch
-                            {
-                            }
-                        }
-                        if (pr.UwfOk) Interlocked.Increment(ref uwfCount);
-                        else if (pr.NoUwf) Interlocked.Increment(ref noUwfCount);
-                        else Interlocked.Increment(ref failedCount);
+                        });
+                    }
+                    catch (OperationCanceledException)
+                    {
+                    }
 
-                        int n = Interlocked.Increment(ref probed);
+                    alive.Sort(delegate(string a, string b) { return CompareIp(a, b); });
+
+                    ui.Invoke(new Action(delegate
+                    {
+                        _bar.Value = 0;
+                        _bar.Maximum = Math.Max(1, alive.Count);
+                        _status.Text = "在线 " + alive.Count + " 台，正在确认哪些装了 UWF…";
+                        foreach (string ip in alive)
+                        {
+                            Host h = new Host();
+                            h.Ip = ip;
+                            _hosts.Add(h);
+                            Row r = MakeRow(h);
+                            _rows[ip] = r;
+                            _list.Children.Add(r.Box);
+                        }
+                    }));
+
+                    int probed = 0;
+                    try
+                    {
+                        // 探测并发提到 24：每台只做两次 WMI 连接，机房几十台不必一台台排长队
+                        Parallel.ForEach(alive, new ParallelOptions { MaxDegreeOfParallelism = 24, CancellationToken = token }, delegate(string ip)
+                        {
+                            Remote.ProbeResult pr = Remote.Probe(_targetFor(ip), 10);
+                            if (pr.Name.Length == 0 && pr.WmiOk)
+                            {
+                                try
+                                {
+                                    string host = Dns.GetHostEntry(ip).HostName;
+                                    int dot = host.IndexOf('.');
+                                    pr.Name = dot > 0 ? host.Substring(0, dot) : host;
+                                }
+                                catch
+                                {
+                                }
+                            }
+                            if (pr.UwfOk) Interlocked.Increment(ref uwfCount);
+                            else if (pr.NoUwf) Interlocked.Increment(ref noUwfCount);
+                            else Interlocked.Increment(ref failedCount);
+
+                            int n = Interlocked.Increment(ref probed);
+                            ui.BeginInvoke(new Action(delegate
+                            {
+                                ApplyProbe(ip, pr);
+                                _bar.Value = Math.Min(_bar.Maximum, n);
+                            }));
+                        });
+                    }
+                    catch (OperationCanceledException)
+                    {
+                    }
+                }
+                catch (Exception ex)
+                {
+                    // 任何一台机器的探测异常都不能让整个扫描"卡死"：后台线程一旦悄悄退出，
+                    // _running 就永远是 true，「开始搜索」从此点不动（表现就是"扫描用不了"）。
+                    fatal = ex.GetBaseException().Message;
+                }
+                finally
+                {
+                    bool cancelled = token.IsCancellationRequested;
+                    int uwf = uwfCount, noUwf = noUwfCount, failed = failedCount;
+                    string fatalMsg = fatal;
+                    try
+                    {
                         ui.BeginInvoke(new Action(delegate
                         {
-                            ApplyProbe(ip, pr);
-                            _bar.Value = Math.Min(_bar.Maximum, n);
+                            _running = false;
+                            _btnStart.IsEnabled = true;
+                            _btnStop.IsEnabled = false;
+                            _bar.Visibility = Visibility.Collapsed;
+                            UpdateCounts();
+                            if (fatalMsg.Length > 0)
+                            {
+                                _status.Text = "搜索中断：" + fatalMsg;
+                                Log.Error("搜索学生机中断：" + fatalMsg);
+                                foreach (Row r in _rows.Values) ApplyFilterRow(r);
+                                return;
+                            }
+                            _status.Text = (cancelled ? "已停止：" : "搜索完成：") +
+                                           "在线 " + _hosts.Count + " 台 · UWF " + uwf + " 台" +
+                                           (noUwf > 0 ? " · 无 UWF " + noUwf + " 台" : "") +
+                                           (failed > 0 ? " · 读不到 " + failed + " 台" : "") + "。";
+                            Log.Info("搜索完成：在线 " + _hosts.Count + " 台，UWF " + uwf + " 台，无 UWF " + noUwf + " 台，读取失败 " + failed + " 台。");
                         }));
-                    });
+                    }
+                    catch
+                    {
+                        // 窗口已经关掉：Dispatcher 不可用，忽略
+                    }
                 }
-                catch (OperationCanceledException)
-                {
-                }
-
-                bool cancelled = token.IsCancellationRequested;
-                ui.BeginInvoke(new Action(delegate
-                {
-                    _running = false;
-                    _btnStart.IsEnabled = true;
-                    _btnStop.IsEnabled = false;
-                    _bar.Visibility = Visibility.Collapsed;
-                    _btnAdd.IsEnabled = _hosts.Count > 0;
-                    _status.Text = (cancelled ? "已停止：" : "搜索完成：") +
-                                   "在线 " + _hosts.Count + " 台 · UWF " + uwfCount + " 台" +
-                                   (noUwfCount > 0 ? " · 无 UWF " + noUwfCount + " 台" : "") +
-                                   (failedCount > 0 ? " · 读不到 " + failedCount + " 台" : "") + "。";
-                    Log.Info("搜索完成：在线 " + _hosts.Count + " 台，UWF " + uwfCount + " 台，无 UWF " + noUwfCount + " 台，读取失败 " + failedCount + " 台。");
-                    UpdateCounts();
-                }));
             }, token);
         }
 
@@ -607,9 +645,17 @@ namespace UwfTeacher
         {
             Result.Clear();
             HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            // 一台都没勾时按「所有探测到的 UWF 机器」加入：老师看到按钮可用却提示“请先勾选”
+            // 很容易以为功能坏了，这里按最合理的默认行为兜底。
+            bool anySelected = false;
+            foreach (Host h in _hosts) { if (h.Selected) { anySelected = true; break; } }
             foreach (Host h in _hosts)
             {
-                if (!h.Selected) continue;
+                if (anySelected)
+                {
+                    if (!h.Selected) continue;
+                }
+                else if (h.Probe == null || !h.Probe.UwfOk) continue;
                 if (h.Probe == null) continue;   // 还没探测完的机器不要加进清单：会显示“无法连接”且说明列一片空白
                 string name = h.Name.Length > 0 ? h.Name : h.Ip;
                 if (!seen.Add(name)) continue;
@@ -622,7 +668,7 @@ namespace UwfTeacher
                 m.State.Transport = RemoteTransport.Wmi;
                 m.State.UwfPresent = h.Probe.UwfOk;
                 m.State.FilterCurrent = h.Probe.FilterCurrent;
-                m.State.FilterNext = m.State.FilterCurrent;
+                m.State.FilterNext = h.Probe.FilterNext;
                 m.State.ServicingCurrent = h.Probe.Servicing;
                 m.State.ServicingNext = m.State.ServicingCurrent;
                 m.State.Error = h.Probe.WmiOk ? "" : h.Probe.Error;
@@ -633,14 +679,19 @@ namespace UwfTeacher
                     VolumeState v = new VolumeState();
                     v.Letter = "C:";
                     v.ProtectedCurrent = m.State.FilterCurrent;
-                    v.ProtectedNext = m.State.FilterCurrent;
+                    v.ProtectedNext = m.State.FilterNext;
                     m.State.Volumes.Add(v);
                 }
                 Result.Add(m);
             }
             if (Result.Count == 0)
             {
-                Wui.Message(this, "没有可加入的机器", "请先勾选要加入的机器（至少一台探测完成的 UWF 机器）。");
+                Wui.Message(this, "没有可加入的机器",
+                    _hosts.Count == 0
+                        ? "还没有扫描结果。请先点「开始搜索」。"
+                        : "这次没有探测到可加入的 UWF 机器。\r\n\r\n" +
+                          "常见原因：学生机没开机、防火墙拦了 WMI，或者没填学生机管理员账号" +
+                          "（用当前账号扫描通常读不到状态，请到「机器清单」填账号后再搜）。");
                 return;
             }
             DialogResult = true;

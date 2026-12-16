@@ -72,6 +72,22 @@ namespace UwfTeacher
             return t;
         }
 
+        private static ControlTemplate PwdBoxTemplate()
+        {
+            FrameworkElementFactory bd = new FrameworkElementFactory(typeof(Border));
+            bd.SetValue(Border.CornerRadiusProperty, new CornerRadius(Radius.Control));
+            bd.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(PasswordBox.BackgroundProperty));
+            bd.SetValue(Border.BorderBrushProperty, new TemplateBindingExtension(PasswordBox.BorderBrushProperty));
+            bd.SetValue(Border.BorderThicknessProperty, new TemplateBindingExtension(PasswordBox.BorderThicknessProperty));
+            FrameworkElementFactory sv = new FrameworkElementFactory(typeof(ScrollViewer));
+            sv.Name = "PART_ContentHost";
+            sv.SetValue(FrameworkElement.MarginProperty, new Thickness(1, 0, 1, 0));
+            bd.AppendChild(sv);
+            ControlTemplate t = new ControlTemplate(typeof(PasswordBox));
+            t.VisualTree = bd;
+            return t;
+        }
+
         private static ControlTemplate MakeCheckTemplate()
         {
             FrameworkElementFactory root = new FrameworkElementFactory(typeof(StackPanel));
@@ -290,6 +306,21 @@ namespace UwfTeacher
                 Set(TextBox.ForegroundProperty, new DynamicResourceExtension(KTextMut2))));
             r["Input"] = input;
 
+            // ---------------- PasswordBox（密码打码：截图 / 演示不会泄露） ----------------
+            Style pwd = new Style(typeof(PasswordBox));
+            pwd.Setters.Add(Set(PasswordBox.BackgroundProperty, new DynamicResourceExtension(KInputBg)));
+            pwd.Setters.Add(Set(PasswordBox.ForegroundProperty, new DynamicResourceExtension(KText)));
+            pwd.Setters.Add(Set(PasswordBox.BorderBrushProperty, new DynamicResourceExtension(KBorder)));
+            pwd.Setters.Add(Set(PasswordBox.CaretBrushProperty, new DynamicResourceExtension(KText)));
+            pwd.Setters.Add(Set(PasswordBox.SelectionBrushProperty, new DynamicResourceExtension(KAccent)));
+            pwd.Setters.Add(Set(PasswordBox.PaddingProperty, new Thickness(8, 4, 8, 4)));
+            pwd.Setters.Add(Set(PasswordBox.FontSizeProperty, SizeBody));
+            pwd.Setters.Add(Set(PasswordBox.VerticalContentAlignmentProperty, VerticalAlignment.Center));
+            pwd.Setters.Add(new Setter(PasswordBox.TemplateProperty, PwdBoxTemplate()));
+            pwd.Triggers.Add(Trig(UIElement.IsKeyboardFocusWithinProperty, true,
+                Set(PasswordBox.BorderBrushProperty, new DynamicResourceExtension(KAccent))));
+            r["PwdInput"] = pwd;
+
             // ---------------- CheckBox / RadioButton / ToolTip ----------------
             Style check = new Style(typeof(CheckBox));
             check.Setters.Add(Set(CheckBox.ForegroundProperty, new DynamicResourceExtension(KText)));
@@ -342,6 +373,13 @@ namespace UwfTeacher
             row.Setters.Add(Set(FrameworkElement.FocusVisualStyleProperty, null));
             row.Setters.Add(new Setter(ListViewItem.TemplateProperty, MakeItemTemplate(false)));
             r["GridRow"] = row;
+
+            // ListView（GridView 视图）行：必须用 GridViewRowPresenter 渲染各列。
+            // 普通 ContentPresenter 会把整个数据对象 ToString() 成一行类型名（“UwfTeacher.Machine”），列内容全丢。
+            Style lvRow = new Style(typeof(ListViewItem));
+            lvRow.Setters.Add(Set(FrameworkElement.FocusVisualStyleProperty, null));
+            lvRow.Setters.Add(new Setter(ListViewItem.TemplateProperty, MakeLvRowTemplate()));
+            r["LvRow"] = lvRow;
 
             Style head = new Style(typeof(GridViewColumnHeader));
             head.Setters.Add(Set(GridViewColumnHeader.PaddingProperty, new Thickness(10, 0, 10, 0)));
@@ -484,6 +522,32 @@ namespace UwfTeacher
             return t;
         }
 
+        /// <summary>ListView 的 GridView 行模板：Border + GridViewRowPresenter，悬停 / 选中变色与普通行一致。</summary>
+        private static ControlTemplate MakeLvRowTemplate()
+        {
+            FrameworkElementFactory bd = new FrameworkElementFactory(typeof(Border));
+            bd.Name = "bd";
+            bd.SetValue(Border.BackgroundProperty, Brushes.Transparent);
+            bd.SetValue(Border.BorderThicknessProperty, new Thickness(0, 0, 0, 1));
+            bd.SetValue(Border.BorderBrushProperty, new DynamicResourceExtension(KDivider));
+            bd.SetValue(Border.PaddingProperty, new Thickness(12, 7, 12, 7));
+            FrameworkElementFactory gvp = new FrameworkElementFactory(typeof(GridViewRowPresenter));
+            gvp.SetValue(FrameworkElement.SnapsToDevicePixelsProperty, true);
+            bd.AppendChild(gvp);
+            ControlTemplate t = new ControlTemplate(typeof(ListViewItem));
+            t.TargetType = typeof(ListViewItem);
+            FrameworkElementFactory wrap = new FrameworkElementFactory(typeof(Grid));
+            wrap.SetValue(Panel.BackgroundProperty, Brushes.Transparent);
+            wrap.AppendChild(bd);
+            t.VisualTree = wrap;
+            t.Triggers.Add(Trig(UIElement.IsMouseOverProperty, true,
+                new TSet("bd", Border.BackgroundProperty, new DynamicResourceExtension(KCardSub))));
+            t.Triggers.Add(Trig(Selector.IsSelectedProperty, true,
+                new TSet("bd", Border.BackgroundProperty, new DynamicResourceExtension(KAccentSoft)),
+                new TSet("bd", Border.BorderBrushProperty, Brushes.Transparent)));
+            return t;
+        }
+
         // ---------------------------------------------------------------- 控件工厂
         public static TextBlock Text(string text)
         {
@@ -530,6 +594,13 @@ namespace UwfTeacher
         {
             TextBox t = Input();
             t.Text = text;
+            return t;
+        }
+
+        public static PasswordBox PwdInput()
+        {
+            PasswordBox t = new PasswordBox();
+            t.Style = (Style)Application.Current.Resources["PwdInput"];
             return t;
         }
 

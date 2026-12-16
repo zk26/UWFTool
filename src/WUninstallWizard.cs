@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Threading;
 using WinButton = System.Windows.Controls.Button;
@@ -20,7 +21,7 @@ namespace UwfTeacher
         private readonly AppSettings _settings;
         private readonly Func<Machine, RemoteTarget> _targetFactory;
 
-        private StackPanel _machineList;
+        private UniformGrid _machineList;
         private readonly Dictionary<Machine, CheckBox> _checks = new Dictionary<Machine, CheckBox>();
         private TextBox _log;
         private TextBlock _progressText;
@@ -96,16 +97,13 @@ namespace UwfTeacher
             _targetFactory = targetFactory;
             Title = "远程卸载向导";
 
-            Grid body;
-            Wui.Frame(this, "远程卸载向导", out body, 1000, 930, true, false);
+            Grid outer;
+            Wui.Frame(this, "远程卸载向导", out outer, 1000, 930, true, false);
 
-            body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            body.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-            body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            // 内容整体滚动：内容超窗（小屏 / 分辨率低）时卸载目标/日志/按钮不再被裁出窗外
+            StackPanel body = new StackPanel();
             body.Margin = new Thickness(Wui.Space.Xxl, Wui.Space.Md, Wui.Space.Xxl, Wui.Space.Md);
+            outer.Children.Add(Wui.Scroll(body));
 
             TextBlock intro = Wui.Wrap(Wui.Text("先扫描已装程序并勾选要卸载的，点「开始卸载」自动执行 6 个阶段；执行中点「取消」会在当前阶段结束后停止。", Wui.SizeCap, false, Wui.KTextMut));
             intro.LineHeight = 17;
@@ -149,11 +147,11 @@ namespace UwfTeacher
             mcBody.Children.Add(mcHead);
 
             ScrollViewer mSv = new ScrollViewer();
-            mSv.MaxHeight = 104;
+            mSv.MaxHeight = 160;
             mSv.Margin = new Thickness(0, Wui.Space.Sm, 0, 0);
             mSv.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
             mSv.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
-            _machineList = Wui.VStack();
+            _machineList = new UniformGrid { Columns = 2 };   // 机器多时两列铺开，列表可滚动
             foreach (Machine m in _candidates)
             {
                 CheckBox chk = Wui.Check("");
@@ -166,7 +164,7 @@ namespace UwfTeacher
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 chk.VerticalAlignment = VerticalAlignment.Center;
                 row.Children.Add(chk);
-                TextBlock nm = Wui.Text(m.Name + (m.Group.Length > 0 ? "   ·  " + m.Group : ""), Wui.SizeBody, false, Wui.KText);
+                TextBlock nm = Wui.Text(m.Name, Wui.SizeBody, false, Wui.KText);
                 nm.VerticalAlignment = VerticalAlignment.Center;
                 nm.TextTrimming = TextTrimming.CharacterEllipsis;
                 nm.Margin = new Thickness(Wui.Space.Md, 0, 0, 0);
@@ -256,6 +254,9 @@ namespace UwfTeacher
             Grid.SetColumn(_startButton, 2);
             foot.Children.Add(_startButton);
             body.Children.Add(foot);
+            // 底部按钮显式居中
+            _cancelButton.VerticalAlignment = VerticalAlignment.Center;
+            _startButton.VerticalAlignment = VerticalAlignment.Center;
 
             LogLine("向导已就绪，共 " + _candidates.Count + " 台计算机。先点“扫描已安装程序”。");
             SetStatus(_s1, "未开始", Wui.KTextMut);

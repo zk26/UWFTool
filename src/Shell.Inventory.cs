@@ -13,9 +13,10 @@ namespace UwfTeacher
     /// <summary>机器清单页（WPF 版）：添加/导入/扫描 + 连接账号设置 + 清单表。</summary>
     public partial class WShell
     {
-        private ListBox _invList;
+        private ListView _invList;
         private TextBox _invUser;
-        private TextBox _invPass;
+        private PasswordBox _invPass;
+        private TextBlock _invPassSaved;
         private TextBox _invParallel;
         private TextBlock _invCount;
         private Border _credHost;
@@ -65,7 +66,7 @@ namespace UwfTeacher
 
             StackPanel bar2 = Wui.HStack();
             bar2.Margin = new Thickness(0, Wui.Space.Md, 0, 0);
-            TextBlock hint = Wui.Text("双击行可编辑分组与备注", Wui.SizeTiny, false, Wui.KTextMut);
+            TextBlock hint = Wui.Text("双击行编辑：显示名 / IP / 分组 / 备注；Ctrl、Shift 可多选批量改", Wui.SizeTiny, false, Wui.KTextMut);
             hint.VerticalAlignment = VerticalAlignment.Center;
             hint.Margin = new Thickness(0, 0, Wui.Space.Xl, 0);
             bar2.Children.Add(hint);
@@ -104,11 +105,16 @@ namespace UwfTeacher
             TextBlock pl = Wui.Text("密码", Wui.SizeCap, false, Wui.KTextMut);
             pl.VerticalAlignment = VerticalAlignment.Center;
             credRow.Children.Add(pl);
-            _invPass = Wui.Input();
+            // PasswordBox 打码显示：界面截图 / 演示时不会把密码带出去
+            _invPass = Wui.PwdInput();
             _invPass.Width = 140;
             _invPass.Margin = new Thickness(Wui.Space.Sm, 0, Wui.Space.Lg, 0);
-            _invPass.FontFamily = Wui.MonoFamily;
+            ToolTipService.SetToolTip(_invPass, "出于安全不回显已保存的密码；留空 = 保持现有密码不变");
             credRow.Children.Add(_invPass);
+            _invPassSaved = Wui.Text("", Wui.SizeTiny, false, Wui.KTextMut2);
+            _invPassSaved.VerticalAlignment = VerticalAlignment.Center;
+            _invPassSaved.Margin = new Thickness(0, 0, Wui.Space.Lg, 0);
+            credRow.Children.Add(_invPassSaved);
             TextBlock nl = Wui.Text("并发数", Wui.SizeCap, false, Wui.KTextMut);
             nl.VerticalAlignment = VerticalAlignment.Center;
             credRow.Children.Add(nl);
@@ -124,7 +130,9 @@ namespace UwfTeacher
             save.Click += delegate
             {
                 _settings.User = (_invUser.Text ?? "").Trim();
-                _settings.Password = _invPass.Text ?? "";
+                // 密码不回显：输入框为空 = 保持已保存的密码不变
+                string pwd = _invPass.Password ?? "";
+                if (pwd.Length > 0) _settings.Password = pwd;
                 int parallel;
                 if (!int.TryParse(_invParallel.Text.Trim(), out parallel)) parallel = 12;
                 _settings.Parallel = Math.Max(1, Math.Min(32, parallel));
@@ -135,7 +143,9 @@ namespace UwfTeacher
                     return;
                 }
                 Log.Info("已保存连接账号（密码用当前用户密钥加密保存在本机）。");
-                Wui.Message(this, "完成", "已保存。\r\n\r\n密码使用 Windows 的 DPAPI 加密，只有当前 Windows 账号能解密。");
+                _invPass.Clear();
+                UpdatePassSaved();
+                Wui.Message(this, "完成", "已保存。\r\n\r\n密码使用 Windows 的 DPAPI 加密，只有当前 Windows 账号能解密，不会出现在日志和配置文件之外。");
             };
             credRow.Children.Add(save);
             TextBlock credTip = Wui.Text("全部机器共用；密码 DPAPI 加密、仅本机可解", Wui.SizeTiny, false, Wui.KTextMut2);
@@ -149,44 +159,61 @@ namespace UwfTeacher
             Border listCard = Wui.Card("机器清单", out body, Wui.KAccent);
             listCard.SetValue(Grid.RowProperty, 2);
 
-            Grid listHost = new Grid();
-            listHost.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            listHost.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-
-            Grid head = new Grid();
-            head.SetValue(Grid.RowProperty, 0);
-            head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(190) });
-            head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(110) });
-            head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            TextBlock h0 = Wui.Text("计算机名 / IP", Wui.SizeTiny, true, Wui.KTextMut);
-            h0.Margin = new Thickness(0, 0, Wui.Space.Md, 6);
-            Grid.SetColumn(h0, 0);
-            head.Children.Add(h0);
-            TextBlock h1 = Wui.Text("分组", Wui.SizeTiny, true, Wui.KTextMut);
-            h1.Margin = new Thickness(0, 0, Wui.Space.Md, 6);
-            Grid.SetColumn(h1, 1);
-            head.Children.Add(h1);
-            TextBlock h2 = Wui.Text("备注", Wui.SizeTiny, true, Wui.KTextMut);
-            h2.Margin = new Thickness(0, 0, 0, 6);
-            Grid.SetColumn(h2, 2);
-            head.Children.Add(h2);
-            listHost.Children.Add(head);
-
-            _invList = new ListBox();
-            _invList.SetValue(Grid.RowProperty, 1);
-            _invList.ItemContainerStyle = (Style)Application.Current.Resources["LbItem"];
-            _invList.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            // ListView + GridView：列宽能拖动调整，悬浮有整行详情
+            _invList = new ListView();
+            GridView view = new GridView();
+            view.Columns.Add(InvCol("名称 / 地址", 190, delegate(TextBlock t, Machine m) { t.Text = m.DisplayName; }));
+            view.Columns.Add(InvCol("分组", 120, delegate(TextBlock t, Machine m) { t.Text = m.Group; }));
+            view.Columns.Add(InvCol("备注", 420, delegate(TextBlock t, Machine m)
+            {
+                t.Text = m.Note;
+                t.SetResourceReference(TextBlock.ForegroundProperty, Wui.KTextMut);
+            }));
+            _invList.View = view;
+            view.ColumnHeaderContainerStyle = (Style)Application.Current.Resources["GridHead"];
+            _invList.ItemContainerStyle = (Style)Application.Current.Resources["LvRow"];
             _invList.BorderThickness = new Thickness(0);
             _invList.SetResourceReference(Panel.BackgroundProperty, Wui.KCardSub);
+            // Extended：Ctrl 点选 / Shift 区间选，删除所选、批量改分组备注才能一次操作多台
+            _invList.SelectionMode = SelectionMode.Extended;
             _invList.MouseDoubleClick += delegate
             {
-                if (_invList.SelectedItems.Count == 1) EditSelectedMachine();
+                if (_invList.SelectedItems.Count >= 1) EditSelectedMachine();
             };
-            listHost.Children.Add(_invList);
-            body.Children.Add(listHost);
+            body.Children.Add(_invList);
             page.Children.Add(listCard);
 
             return page;
+        }
+
+        /// <summary>清单列：单元内容在容器加载时按 Machine 填写，悬浮 tooltip 带整行详情。</summary>
+        private static GridViewColumn InvCol(string header, double width, Action<TextBlock, Machine> fill)
+        {
+            DataTemplate dt = new DataTemplate();
+            FrameworkElementFactory tb = new FrameworkElementFactory(typeof(TextBlock));
+            tb.SetValue(TextBlock.VerticalAlignmentProperty, VerticalAlignment.Center);
+            tb.SetValue(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis);
+            tb.AddHandler(FrameworkElement.LoadedEvent, new RoutedEventHandler(delegate(object s, RoutedEventArgs e)
+            {
+                TextBlock t = (TextBlock)s;
+                Machine m = t.DataContext as Machine;
+                if (m == null) return;
+                fill(t, m);
+                // 悬浮详情：名称 / 地址 / 分组 / 备注 / 当前状态一次看全，列被截断也不怕
+                StringBuilder tip = new StringBuilder();
+                if (m.Alias.Length > 0) tip.AppendLine("名称：" + m.Alias);
+                tip.AppendLine("连接地址：" + m.Name);
+                if (m.Group.Length > 0) tip.AppendLine("分组：" + m.Group);
+                if (m.Note.Length > 0) tip.AppendLine("备注：" + m.Note);
+                tip.Append("状态：" + (m.Busy ? "处理中" : (m.StatusText.Length > 0 ? m.StatusText : "未查询")));
+                t.ToolTip = tip.ToString();
+            }));
+            dt.VisualTree = tb;
+            GridViewColumn col = new GridViewColumn();
+            col.Header = Wui.Text(header, Wui.SizeTiny, true, Wui.KTextMut);
+            col.Width = width;
+            col.CellTemplate = dt;
+            return col;
         }
 
         private static Thickness BarPad()
@@ -214,37 +241,21 @@ namespace UwfTeacher
         private void RefreshInventory()
         {
             if (_invList == null) return;
+            // ListView 的 CellTemplate 在容器加载时按 Machine 填内容和 tooltip，这里只管塞数据
             _invList.Items.Clear();
-            for (int i = 0; i < _fleet.Count; i++)
-            {
-                Machine m = _fleet[i];
-                Grid g = new Grid();
-                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(190) });
-                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(110) });
-                g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                TextBlock c0 = Wui.Text(m.Name, Wui.SizeBody, false, Wui.KText);
-                c0.Margin = new Thickness(0, 0, Wui.Space.Md, 0);
-                TextBlock c1 = Wui.Text(m.Group, Wui.SizeBody, false, Wui.KTextMut);
-                c1.Margin = new Thickness(0, 0, Wui.Space.Md, 0);
-                TextBlock c2 = Wui.Text(m.Note, Wui.SizeBody, false, Wui.KTextMut);
-                Grid.SetColumn(c0, 0);
-                Grid.SetColumn(c1, 1);
-                Grid.SetColumn(c2, 2);
-                g.Children.Add(c0);
-                g.Children.Add(c1);
-                g.Children.Add(c2);
-                g.Height = 30;
-                ListBoxItem it = new ListBoxItem();
-                it.Style = (Style)Application.Current.Resources["LbItem"];
-                it.Content = g;
-                it.Tag = m;
-                _invList.Items.Add(it);
-            }
+            foreach (Machine m in _fleet) _invList.Items.Add(m);
             _invCount.Text = "已配置 " + _fleet.Count + " 台";
             // 只在输入框为空时回填：切页刷新不能把老师刚输入、还没点“保存账号设置”的账号冲掉
             if ((_invUser.Text ?? "").Trim().Length == 0) _invUser.Text = _settings.User;
-            if ((_invPass.Text ?? "").Length == 0) _invPass.Text = _settings.Password;
             _invParallel.Text = Math.Max(1, Math.Min(32, _settings.Parallel)).ToString();
+            UpdatePassSaved();
+        }
+
+        /// <summary>密码不回显，只用文字提示“已保存”，避免明文出现在界面上。</summary>
+        private void UpdatePassSaved()
+        {
+            if (_invPassSaved == null) return;
+            _invPassSaved.Text = _settings.Password.Length > 0 ? "已保存" : "未设置";
         }
 
         /// <summary>
@@ -341,8 +352,7 @@ namespace UwfTeacher
             user.Margin = new Thickness(0, Wui.Space.Xs, 0, Wui.Space.Md);
             p.Children.Add(user);
             p.Children.Add(Wui.Text("密码", Wui.SizeCap, true, Wui.KText));
-            TextBox pass = Wui.Input();
-            pass.FontFamily = Wui.MonoFamily;
+            PasswordBox pass = Wui.PwdInput();
             pass.Margin = new Thickness(0, Wui.Space.Xs, 0, Wui.Space.Md);
             p.Children.Add(pass);
             p.Children.Add(Wui.Text("分组（可选）", Wui.SizeCap, true, Wui.KText));
@@ -380,7 +390,7 @@ namespace UwfTeacher
             if (_byName.TryGetValue(host, out existing))
             {
                 existing.User = user.Text.Trim();
-                existing.Password = pass.Text;
+                existing.Password = pass.Password;
                 if (group.Text.Trim().Length > 0) existing.Group = group.Text.Trim();
                 Log.Info("更新学生机独立连接账号：" + host);
             }
@@ -389,7 +399,7 @@ namespace UwfTeacher
                 Machine m = new Machine();
                 m.Name = host;
                 m.User = user.Text.Trim();
-                m.Password = pass.Text;
+                m.Password = pass.Password;
                 m.Group = group.Text.Trim();
                 _fleet.Add(m);
                 _byName[host] = m;
@@ -594,8 +604,9 @@ namespace UwfTeacher
             dlg.Filter = "CSV 文件|*.csv";
             if (dlg.ShowDialog(this) != true) return;
             StringBuilder sb = new StringBuilder();
-            sb.AppendLine("计算机,分组,备注");
-            foreach (Machine m in _fleet) sb.AppendLine(Csv(m.Name) + "," + Csv(m.Group) + "," + Csv(m.Note));
+            sb.AppendLine("显示名,计算机名/IP,分组,备注");
+            foreach (Machine m in _fleet)
+                sb.AppendLine(Csv(m.Alias) + "," + Csv(m.Name) + "," + Csv(m.Group) + "," + Csv(m.Note));
             File.WriteAllText(dlg.FileName, sb.ToString(), new UTF8Encoding(true));
             Log.Info("已导出机器清单：" + dlg.FileName);
         }
@@ -605,8 +616,8 @@ namespace UwfTeacher
             List<Machine> list = new List<Machine>();
             foreach (object o in _invList.SelectedItems)
             {
-                ListBoxItem it = o as ListBoxItem;
-                if (it != null && it.Tag is Machine) list.Add((Machine)it.Tag);
+                Machine m = o as Machine;
+                if (m != null) list.Add(m);
             }
             return list;
         }
@@ -623,15 +634,105 @@ namespace UwfTeacher
         private void EditSelectedMachine()
         {
             List<Machine> sel = SelectedInventoryMachines();
-            if (sel.Count != 1) { Wui.Message(this, "提示", "请选择一台计算机。"); return; }
+            if (sel.Count == 0) { Wui.Message(this, "提示", "请先选择计算机。"); return; }
+            if (sel.Count > 1)
+            {
+                EditMachinesBatch(sel);
+                return;
+            }
             Machine m = sel[0];
 
-            string group = WuiPrompt("修改分组", "计算机：" + m.Name, m.Group);
+            Window w = new Window();
+            Grid body;
+            Wui.Frame(w, "编辑计算机", out body, 470, 0, false);
+            w.SizeToContent = SizeToContent.Height;
+            Wui.Center(w, IsVisible ? this : null);
+
+            StackPanel p = new StackPanel();
+            p.Margin = new Thickness(Wui.Space.Xxl, Wui.Space.Sm, Wui.Space.Xxl, Wui.Space.Xxl);
+
+            p.Children.Add(Wui.Text("显示名（机房总览里显示的名字，留空则显示地址）", Wui.SizeCap, true, Wui.KText));
+            TextBox alias = Wui.Input(m.Alias);
+            alias.Margin = new Thickness(0, Wui.Space.Xs, 0, Wui.Space.Md);
+            p.Children.Add(alias);
+
+            p.Children.Add(Wui.Text("IP / 计算机名（连接地址，改了会按新地址连接）", Wui.SizeCap, true, Wui.KText));
+            TextBox host = Wui.Input(m.Name);
+            host.Margin = new Thickness(0, Wui.Space.Xs, 0, Wui.Space.Md);
+            p.Children.Add(host);
+
+            p.Children.Add(Wui.Text("分组", Wui.SizeCap, true, Wui.KText));
+            TextBox group = Wui.Input(m.Group);
+            group.Margin = new Thickness(0, Wui.Space.Xs, 0, Wui.Space.Md);
+            p.Children.Add(group);
+
+            p.Children.Add(Wui.Text("备注", Wui.SizeCap, true, Wui.KText));
+            TextBox note = Wui.Input(m.Note);
+            note.Margin = new Thickness(0, Wui.Space.Xs, 0, Wui.Space.Lg);
+            p.Children.Add(note);
+
+            StackPanel btns = Wui.HStack();
+            btns.HorizontalAlignment = HorizontalAlignment.Right;
+            WinButton ok = Wui.PrimaryButton("保存");
+            ok.Padding = BarPad();
+            ok.Margin = new Thickness(0, 0, Wui.Space.Sm, 0);
+            WinButton cancel = Wui.Button("取消");
+            cancel.Padding = BarPad();
+            btns.Children.Add(ok);
+            btns.Children.Add(cancel);
+            p.Children.Add(btns);
+            body.Children.Add(p);
+
+            bool okClicked = false;
+            ok.Click += delegate
+            {
+                string newHost = (host.Text ?? "").Trim();
+                if (newHost.Length == 0) { Wui.Message(w, "提示", "IP / 计算机名不能为空。"); return; }
+                if (!IsValidHost(newHost))
+                {
+                    Wui.Message(w, "提示", "计算机名只能包含字母、数字、- 和 _，最长 63 个字符；也可以直接填 IP 地址。");
+                    return;
+                }
+                Machine other;
+                if (_byName.TryGetValue(newHost, out other) && !ReferenceEquals(other, m))
+                {
+                    Wui.Message(w, "提示", "清单里已有 " + newHost + "，不能重复。");
+                    return;
+                }
+                m.Alias = (alias.Text ?? "").Trim();
+                m.Name = newHost;
+                m.Group = (group.Text ?? "").Trim();
+                m.Note = (note.Text ?? "").Trim();
+                okClicked = true;
+                w.Close();
+            };
+            cancel.Click += delegate { w.Close(); };
+            w.ShowDialog();
+            if (!okClicked) return;
+
+            Log.Info("编辑计算机：" + m.DisplayName + "（地址 " + m.Name + "）");
+            AfterFleetChanged();
+        }
+
+        /// <summary>多选时批量改分组 / 备注：留空的字段不改，避免把几十台的备注一键清空。</summary>
+        private void EditMachinesBatch(List<Machine> sel)
+        {
+            string group = WuiPrompt("批量修改分组（" + sel.Count + " 台）",
+                "将应用到选中的 " + sel.Count + " 台计算机。留空 = 保持各自原分组不变：", "");
             if (group == null) return;
-            string note = WuiPrompt("修改备注", "计算机：" + m.Name, m.Note);
+            string note = WuiPrompt("批量修改备注（" + sel.Count + " 台）",
+                "将应用到选中的 " + sel.Count + " 台计算机。留空 = 保持各自原备注不变：", "");
             if (note == null) return;
-            m.Group = group;
-            m.Note = note;
+
+            int changed = 0;
+            foreach (Machine m in sel)
+            {
+                bool touched = false;
+                if (group.Trim().Length > 0 && m.Group != group.Trim()) { m.Group = group.Trim(); touched = true; }
+                if (note.Trim().Length > 0 && m.Note != note.Trim()) { m.Note = note.Trim(); touched = true; }
+                if (touched) changed++;
+            }
+            Log.Info("批量修改 " + changed + " 台计算机的分组 / 备注。");
             AfterFleetChanged();
         }
 

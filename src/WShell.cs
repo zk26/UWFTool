@@ -418,6 +418,8 @@ namespace UwfTeacher
             top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             top.SetResourceReference(Panel.BackgroundProperty, Wui.KCard);
             content.Children.Add(top);
 
@@ -490,10 +492,50 @@ namespace UwfTeacher
             };
             top.Children.Add(_btnRefresh);
 
+            // 最小化（无文字图形：一条横线）
+            WinButton minBtn = Wui.GhostButton("");
+            minBtn.Padding = new Thickness(0);
+            minBtn.SetValue(Grid.ColumnProperty, 5);
+            minBtn.Width = 36;
+            minBtn.Height = 32;
+            minBtn.VerticalAlignment = VerticalAlignment.Center;
+            minBtn.Margin = new Thickness(0, 0, Wui.Space.Sm, 0);
+            System.Windows.Shapes.Rectangle minGlyph = new System.Windows.Shapes.Rectangle();
+            minGlyph.Width = 11;
+            minGlyph.Height = 1.5;
+            minGlyph.RadiusX = 1;
+            minGlyph.RadiusY = 1;
+            minGlyph.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, Wui.KText);
+            minBtn.Content = minGlyph;
+            minBtn.Click += delegate { WindowState = WindowState.Minimized; };
+            top.Children.Add(minBtn);
+
+            // 最大化 / 还原（空心方框）
+            WinButton maxBtn = Wui.GhostButton("");
+            maxBtn.Padding = new Thickness(0);
+            maxBtn.SetValue(Grid.ColumnProperty, 6);
+            maxBtn.Width = 36;
+            maxBtn.Height = 32;
+            maxBtn.VerticalAlignment = VerticalAlignment.Center;
+            maxBtn.Margin = new Thickness(0, 0, Wui.Space.Sm, 0);
+            System.Windows.Shapes.Rectangle maxGlyph = new System.Windows.Shapes.Rectangle();
+            maxGlyph.Width = 10;
+            maxGlyph.Height = 10;
+            maxGlyph.RadiusX = 1.5;
+            maxGlyph.RadiusY = 1.5;
+            maxGlyph.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, Wui.KText);
+            maxGlyph.StrokeThickness = 1.4;
+            maxBtn.Content = maxGlyph;
+            maxBtn.Click += delegate
+            {
+                WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+            };
+            top.Children.Add(maxBtn);
+
             // 关闭
             WinButton close = Wui.GhostButton("");
             close.Padding = new Thickness(0);
-            close.SetValue(Grid.ColumnProperty, 5);
+            close.SetValue(Grid.ColumnProperty, 7);
             close.Width = 36;
             close.Height = 32;
             close.VerticalAlignment = VerticalAlignment.Center;

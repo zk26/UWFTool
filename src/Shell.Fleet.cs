@@ -501,7 +501,10 @@ namespace UwfTeacher
 
             string note = FleetView.NoteText(m);
             r.Note.Text = note;   // 超宽由 TextTrimming 截断显示省略号，悬停有完整 ToolTip
-            r.Item.ToolTip = note;
+            // 显示名和连接地址不同时，工具提示里带上地址，免得老师对不上哪台是哪台
+            r.Item.ToolTip = m.Alias.Length > 0 && !string.Equals(m.Alias, m.Name, StringComparison.Ordinal)
+                ? "地址：" + m.Name + "\r\n" + note
+                : note;
             r.Note.SetResourceReference(TextBlock.ForegroundProperty,
                 h == FleetHealth.Offline || h == FleetHealth.Unprotected ? Wui.KRed :
                 h == FleetHealth.Queued || h == FleetHealth.Maintenance ? Wui.KAmber :
@@ -759,9 +762,11 @@ namespace UwfTeacher
                 targets.Count, delegate { if (_runner != null) _runner.Cancel(); });
             int badSoFar = 0;
             int doneSoFar = 0;
+            bool[] aliasChanged = new bool[1];   // C#5 匿名方法不能捕获外层局部变量再赋值
 
             _runner = new FleetRunner(delegate { return !_closed; });
-            _runner.Parallelism = _settings.Parallel;
+            // 至少 16 路并发：机房里几十台机器，一次刷一台太慢；老配置里的 12 也一并提上来
+            _runner.Parallelism = Math.Max(16, _settings.Parallel);
             _runner.Started = delegate(Machine m)
             {
                 busy.SetProgress(-1, -1, "正在读取 " + m.Name + " 的 UWF 状态…（已完成 " + doneSoFar + " / " + targets.Count + "）");
@@ -774,9 +779,12 @@ namespace UwfTeacher
                 m.LastSeen = DateTime.Now;
                 m.StatusText = st.Ok ? "正常" : "失败";
                 m.LastError = st.Ok ? "" : st.Error;
-                if (m.Group.Length == 0 && st.MachineName.Length > 0 && !string.Equals(st.MachineName, m.Name, StringComparison.OrdinalIgnoreCase))
+                // 远程读到了主机名就自动补成显示名：机房总览显示“名字”而不是一串 IP
+                if (st.Ok && st.MachineName.Length > 0 && m.Alias.Length == 0 &&
+                    !string.Equals(st.MachineName, m.Name, StringComparison.OrdinalIgnoreCase))
                 {
-                    m.Note = "主机名 " + st.MachineName;
+                    m.Alias = st.MachineName;
+                    aliasChanged[0] = true;
                 }
             };
             _runner.Completed = delegate(Machine m)
@@ -795,6 +803,11 @@ namespace UwfTeacher
             {
                 StartBatchButtons(true);
                 UpdateFleetStats();
+                if (aliasChanged[0])
+                {
+                    FleetStore.Save(_fleet);   // 自动带出的显示名落盘，不用老师手动保存
+                    RefreshInventory();
+                }
                 int ok = 0, bad = 0;
                 foreach (Machine m in targets)
                 {
@@ -1021,7 +1034,7 @@ namespace UwfTeacher
             int finishedOk = 0, finishedBad = 0;
             int doneSoFar = 0;
             _runner = new FleetRunner(delegate { return !_closed; });
-            _runner.Parallelism = _settings.Parallel;
+            _runner.Parallelism = Math.Max(16, _settings.Parallel);
             _runner.Started = delegate(Machine m)
             {
                 busy.SetProgress(-1, -1, "正在" + title + "：" + m.Name + "…（已完成 " + doneSoFar + " / " + targets.Count + "）");
@@ -1197,7 +1210,9 @@ namespace UwfTeacher
         }
 
         /// <summary>
-        /// 批量设置保护层（UWF 缓存）：上限 / 警告 / 严重阈值一起设，带常用预设与当前值参考。
+        /// 批量设置保护层（UWF 缓存）：可切换缓存模式（RAM/DISK）+ 上限 / 警告 / 严重阈值一起设。
+        /// 切换模式时 UWF 要求当前会话已关闭保护：受保护的机器要么先排队关闭保护（重启后重跑完成切换），要么跳过。
+        /// 设置完成后回读目标机「下次启动」的配置，把「没排队成功」的机器明确标出来。
         /// </summary>
         private void BatchSetOverlay()
         {
@@ -1222,24 +1237,94 @@ namespace UwfTeacher
                 }
             }
 
-            int size, warn, crit;
+            int size, warn, crit, targetType;
+            bool disableProtected;
             if (!Wui.OverlayBatch(this, targets.Count, refName, curMax, curWarn, curCrit, curType,
-                                  out size, out warn, out crit)) return;
+                                  out size, out warn, out crit, out targetType, out disableProtected)) return;
 
+            string typeName = targetType == 1 ? "磁盘 DISK" : "内存 RAM";
             if (!Confirm("批量设置保护层",
-                "将把 " + targets.Count + " 台机器的保护层设为：\r\n\r\n" +
+                "将把 " + targets.Count + " 台机器的缓存设为：\r\n\r\n" +
+                "  模式：" + typeName + "\r\n" +
                 "  上限：" + size + " MB\r\n  警告阈值：" + warn + " MB\r\n  严重阈值：" + crit + " MB\r\n\r\n" +
-                "（只改当前生效类型那一套参数，重启后生效。）\r\n\r\n确定继续？")) return;
+                "（重启一次生效。机器当前已是 " + typeName + " 的只改参数；" +
+                "需要切换模式的机器必须先关闭保护并重启，之后重跑本操作完成切换。）\r\n\r\n确定继续？")) return;
 
-            Log.Info("批量设置保护层：上限 " + size + " MB、警告 " + warn + " MB、严重 " + crit + " MB，共 " + targets.Count + " 台。");
+            Log.Info("批量设置保护层：模式 " + typeName + "、上限 " + size + " MB、警告 " + warn + " MB、严重 " + crit + " MB，共 " + targets.Count + " 台" +
+                     (disableProtected ? "（受保护机器先排队关闭保护）" : ""));
             RunBatchAction(targets, "设置保护层", delegate(Machine m)
             {
-                UwfResult r = Remote.Exec(TargetFor(m), "uwfmgr.exe overlay set-size " + size, 90000);
-                if (r.Ok) r = Remote.Exec(TargetFor(m), "uwfmgr.exe overlay set-warningthreshold " + warn, 90000);
-                if (r.Ok) r = Remote.Exec(TargetFor(m), "uwfmgr.exe overlay set-criticalthreshold " + crit, 90000);
-                m.StatusText = r.Ok ? "已提交" : "失败";
-                m.LastError = r.Ok ? "" : Wui.Short(r.All, 200);
-                if (r.Ok) m.LastAction = "保护层 " + size + " MB";
+                RemoteState st = m.State;
+                bool filterOn = st != null && st.Ok && st.UwfPresent && st.FilterCurrent;
+                bool typeKnown = st != null && st.Ok && st.Type >= 0;
+                bool needSwitch = !typeKnown || st.Type != targetType;
+
+                if (needSwitch && filterOn)
+                {
+                    if (disableProtected)
+                    {
+                        UwfResult rd = Remote.Exec(TargetFor(m), "uwfmgr.exe filter disable", 90000);
+                        if (!rd.Ok)
+                        {
+                            m.StatusText = "失败";
+                            m.LastError = "关闭保护失败：" + Wui.Short(rd.All, 200);
+                            return;
+                        }
+                        m.StatusText = "已提交";
+                        m.LastError = "";
+                        m.LastAction = "排队关闭保护（重启后重跑本操作完成切换）";
+                        return;
+                    }
+                    m.StatusText = "跳过";
+                    m.LastError = "保护中：切换缓存模式要先关闭保护并重启（可在对话框里勾选自动关闭）。";
+                    return;
+                }
+
+                List<string> fails = new List<string>();
+                if (needSwitch)
+                {
+                    UwfResult rt = Remote.Exec(TargetFor(m), "uwfmgr.exe overlay set-type " + (targetType == 1 ? "DISK" : "RAM"), 90000);
+                    if (!rt.Ok) fails.Add("切换模式：" + Wui.Short(rt.All, 120));
+                }
+                if (fails.Count == 0)
+                {
+                    UwfResult r = Remote.Exec(TargetFor(m), "uwfmgr.exe overlay set-size " + size, 90000);
+                    if (r.Ok) r = Remote.Exec(TargetFor(m), "uwfmgr.exe overlay set-warningthreshold " + warn, 90000);
+                    if (r.Ok) r = Remote.Exec(TargetFor(m), "uwfmgr.exe overlay set-criticalthreshold " + crit, 90000);
+                    if (!r.Ok) fails.Add("设置参数：" + Wui.Short(r.All, 120));
+                }
+                if (fails.Count > 0)
+                {
+                    m.StatusText = "失败";
+                    m.LastError = Wui.Short(string.Join("；", fails.ToArray()), 200);
+                    return;
+                }
+
+                // 回读目标机「下次启动」的缓存配置：uwfmgr 返回 0 不代表真的排上了，以回读为准
+                UwfResult v = Remote.Exec(TargetFor(m), "uwfmgr.exe overlay get-config", 90000);
+                int nMax, nWarn, nCrit, nType;
+                Uwf.ParseOverlayNext(v.All, out nMax, out nWarn, out nCrit, out nType);
+                if (nMax < 0)
+                {
+                    m.StatusText = "已提交";
+                    m.LastError = "回读失败，无法确认改动是否排队成功（刷新状态后核对）。";
+                    m.LastAction = "保护层 " + size + " MB";
+                    return;
+                }
+                StringBuilder mismatch = new StringBuilder();
+                if (nMax != size) mismatch.Append("上限=" + nMax + " ");
+                if (nWarn >= 0 && nWarn != warn) mismatch.Append("警告=" + nWarn + " ");
+                if (nCrit >= 0 && nCrit != crit) mismatch.Append("严重=" + nCrit + " ");
+                if (needSwitch && nType >= 0 && nType != targetType) mismatch.Append("模式=" + (nType == 1 ? "DISK" : "RAM") + " ");
+                if (mismatch.Length > 0)
+                {
+                    m.StatusText = "未生效";
+                    m.LastError = "命令成功但下次启动仍是：" + mismatch.ToString().Trim() + "（重启后如仍不对，把说明列内容发出来排查）。";
+                    return;
+                }
+                m.StatusText = "已提交";
+                m.LastError = "";
+                m.LastAction = "保护层 " + size + " MB" + (needSwitch ? " · 切" + typeName : "");
             });
         }
 

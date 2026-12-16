@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Forms = System.Windows.Forms;
@@ -20,7 +21,7 @@ namespace UwfTeacher
         private readonly AppSettings _settings;
         private readonly Func<Machine, RemoteTarget> _targetFactory;
 
-        private StackPanel _machineList;
+        private UniformGrid _machineList;
         private readonly Dictionary<Machine, CheckBox> _checks = new Dictionary<Machine, CheckBox>();
         private TextBox _log;
         private TextBlock _progressText;
@@ -78,16 +79,13 @@ namespace UwfTeacher
             _targetFactory = targetFactory;
             Title = "远程安装向导";
 
-            Grid body;
-            Wui.Frame(this, "远程安装向导", out body, 1000, 840, true, false);
+            Grid outer;
+            Wui.Frame(this, "远程安装向导", out outer, 1000, 840, true, false);
 
-            body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            body.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-            body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            // 内容整体滚动：内容超窗（小屏 / 分辨率低）时底部日志与按钮不再被裁出窗外
+            StackPanel body = new StackPanel();
             body.Margin = new Thickness(Wui.Space.Xxl, Wui.Space.Md, Wui.Space.Xxl, Wui.Space.Md);
+            outer.Children.Add(Wui.Scroll(body));
 
             // 顶部说明
             TextBlock intro = Wui.Wrap(Wui.Text("勾好目标机器、选好软件来源，点「开始安装」后自动依次执行 6 个阶段：关闭保护 → 重启 → 等待在线 → 分发安装 → 恢复还原 → 重启生效。", Wui.SizeCap, false, Wui.KTextMut));
@@ -137,11 +135,11 @@ namespace UwfTeacher
             mcBody.Children.Add(mcHead);
 
             ScrollViewer mSv = new ScrollViewer();
-            mSv.MaxHeight = 104;
+            mSv.MaxHeight = 160;
             mSv.Margin = new Thickness(0, Wui.Space.Sm, 0, 0);
             mSv.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
             mSv.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
-            _machineList = Wui.VStack();
+            _machineList = new UniformGrid { Columns = 2 };   // 机器多时两列铺开，列表可滚动
             foreach (Machine m in _candidates)
             {
                 CheckBox chk = Wui.Check("");
@@ -154,7 +152,7 @@ namespace UwfTeacher
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 chk.VerticalAlignment = VerticalAlignment.Center;
                 row.Children.Add(chk);
-                TextBlock nm = Wui.Text(m.Name + (m.Group.Length > 0 ? "   ·  " + m.Group : ""), Wui.SizeBody, false, Wui.KText);
+                TextBlock nm = Wui.Text(m.Name, Wui.SizeBody, false, Wui.KText);
                 nm.VerticalAlignment = VerticalAlignment.Center;
                 nm.TextTrimming = TextTrimming.CharacterEllipsis;
                 nm.Margin = new Thickness(Wui.Space.Md, 0, 0, 0);
@@ -215,6 +213,7 @@ namespace UwfTeacher
             _log.SetResourceReference(TextBox.BackgroundProperty, Wui.KCardSub);
             _log.SetResourceReference(TextBox.BorderBrushProperty, Wui.KDivider);
             _log.FontSize = Wui.SizeTiny;
+            _log.MaxHeight = 150;
             _log.Margin = new Thickness(0, Wui.Space.Md, 0, 0);
             lgBody.Children.Add(_log);
             body.Children.Add(lgCard);
@@ -241,6 +240,10 @@ namespace UwfTeacher
             Grid.SetColumn(_startButton, 2);
             foot.Children.Add(_startButton);
             body.Children.Add(foot);
+            // 底部按钮显式居中
+            _cancelButton.VerticalAlignment = VerticalAlignment.Center;
+            _startButton.VerticalAlignment = VerticalAlignment.Center;
+            tip.VerticalAlignment = VerticalAlignment.Center;
 
             LogLine("向导已就绪，共 " + _candidates.Count + " 台计算机。勾好机器与软件来源后点「开始安装」。");
             SetStatus(_s1, "等待", Wui.KTextMut);

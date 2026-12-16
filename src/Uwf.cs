@@ -363,14 +363,16 @@ namespace UwfTeacher
 
             // 负面词先判（Unprotected/未受保护 等包含正面词的子串）
             if (ContainsWord(value, "未受保护") || ContainsWord(value, "不受保护") ||
-                ContainsWord(value, "未保护") || ContainsWord(value, "未启用") ||
+                ContainsWord(value, "未保护") || ContainsWord(value, "未启用") || ContainsWord(value, "未开启") ||
                 ContainsWord(value, "已禁用") || ContainsWord(value, "已关闭") ||
+                ContainsWord(value, "禁用") || ContainsWord(value, "停用") || ContainsWord(value, "关闭") ||
                 ContainsWord(value, "Unprotected") || ContainsWord(value, "Disabled") ||
                 RegexWord(value, "OFF") || RegexWord(value, "FALSE") || value.Trim() == "否")
                 return false;
 
             if (ContainsWord(value, "受保护") || ContainsWord(value, "已保护") ||
                 ContainsWord(value, "已启用") || ContainsWord(value, "已开启") ||
+                ContainsWord(value, "启用") || ContainsWord(value, "开启") ||
                 ContainsWord(value, "Protected") || ContainsWord(value, "Enabled") ||
                 RegexWord(value, "ON") || RegexWord(value, "TRUE") || value.Trim() == "是")
                 return true;
@@ -452,9 +454,14 @@ namespace UwfTeacher
                 if (!isFilter) continue;
                 bool? val = ParseStateValue(line);
                 if (val == null) continue;
-                if (inCurrent && !cur.HasValue) cur = val;
-                else if (inNext && !next.HasValue) next = val;
+                // 没有明确的“下次会话”分节时一律归给“当前”：uwfmgr get-config 打印的就是当前生效值，
+                // 少数版本/语言不打印“当前会话”标题，旧逻辑会把读到的值丢掉，复核形同虚设。
+                if (inNext) { if (!next.HasValue) next = val; }
+                else if (inCurrent || !cur.HasValue) { if (!cur.HasValue) cur = val; }
             }
+            // 只读到一侧时按“当前 = 下次”补齐：能读出值就说明配置没有排队差异
+            if (cur.HasValue && !next.HasValue) next = cur;
+            else if (!cur.HasValue && next.HasValue) cur = next;
         }
 
         /// <summary>
@@ -493,9 +500,12 @@ namespace UwfTeacher
                 if (!isState) continue;
                 bool? val = ParseStateValue(line);
                 if (val == null) continue;
-                if (inCurrent && !cur.HasValue) cur = val;
-                else if (inNext && !next.HasValue) next = val;
+                // 同 ParseFilterStateText：没有“下次会话”分节时归给“当前”
+                if (inNext) { if (!next.HasValue) next = val; }
+                else if (inCurrent || !cur.HasValue) { if (!cur.HasValue) cur = val; }
             }
+            if (cur.HasValue && !next.HasValue) next = cur;
+            else if (!cur.HasValue && next.HasValue) cur = next;
         }
 
         /// <summary>
@@ -751,6 +761,37 @@ namespace UwfTeacher
             int v;
             if (m.Success && int.TryParse(m.Groups[1].Value, out v)) return v;
             return -1;
+        }
+
+        /// <summary>
+        /// 解析 uwfmgr overlay get-config 文本里「下次启动」那一节的缓存配置（远程设置后的回读验证）。
+        /// 读不到的项返回 -1：阈值未设置时 uwfmgr 可能不打印数值。
+        /// </summary>
+        public static void ParseOverlayNext(string raw, out int max, out int warn, out int crit, out int type)
+        {
+            max = warn = crit = type = -1;
+            if (string.IsNullOrEmpty(raw)) return;
+
+            // 找「Next session / 下次启动」标记行，取它之后的文本（有多处标记时以最后一个为准）
+            int start = -1;
+            foreach (string rawLine in raw.Split('\n'))
+            {
+                string line = rawLine.Trim();
+                if (line.Length == 0 || line.Length > 60) continue;
+                bool isNext = line.IndexOf("next session", StringComparison.OrdinalIgnoreCase) >= 0 || line.Contains("下次");
+                bool isHeadline = line.IndexOf("configuration", StringComparison.OrdinalIgnoreCase) >= 0 || line.Contains("配置");
+                if (isNext && !isHeadline)
+                    start = raw.IndexOf(line, StringComparison.Ordinal) + line.Length;
+            }
+            if (start < 0) return;
+
+            string section = raw.Substring(start);
+            max = FindMb(section, "Maximum Size", "最大");
+            warn = FindMb(section, "Warning Threshold", "警告");
+            crit = FindMb(section, "Critical Threshold", "严重");
+            string up = section.ToUpperInvariant();
+            if (up.Contains("DISK") || section.Contains("磁盘")) type = 1;
+            else if (up.Contains("RAM")) type = 0;
         }
 
         /// <summary>逐个卷读取文件排除项，并把卷内相对路径补成完整路径，方便显示与删除。</summary>

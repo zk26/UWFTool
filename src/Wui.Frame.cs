@@ -28,6 +28,14 @@ namespace UwfTeacher
             w.Width = width;
             if (height > 0) w.Height = height;
             else w.SizeToContent = SizeToContent.WidthAndHeight;
+            // 小屏 / 高缩放：窗比工作区还大时会被系统裁切（常见右/下边缘出屏），显示前收紧
+            w.SourceInitialized += delegate
+            {
+                double waW = SystemParameters.WorkArea.Width;
+                double waH = SystemParameters.WorkArea.Height;
+                if (w.Width > waW) w.Width = Math.Max(480, waW - 8);
+                if (w.Height > waH) w.Height = Math.Max(360, waH - 8);
+            };
             if (resizable)
             {
                 w.ResizeMode = ResizeMode.CanResize;
@@ -99,6 +107,7 @@ namespace UwfTeacher
             bar.Children.Add(brand);
 
             Button close = GhostButton("");
+            close.Padding = new Thickness(0);   // 基础样式默认 Padding(14,7) 会把 36px 按钮里的图标裁成半个
             close.Width = 36;
             close.Height = 30;
             close.HorizontalAlignment = HorizontalAlignment.Right;

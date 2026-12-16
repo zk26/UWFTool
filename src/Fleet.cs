@@ -15,7 +15,8 @@ namespace UwfTeacher
 {
     public class Machine
     {
-        public string Name = "";
+        public string Name = "";      // 连接地址：计算机名或 IP（远程操作都靠它）
+        public string Alias = "";     // 显示名：界面上优先显示的名字（刷新时自动带出主机名，可手动改）
         public string Group = "";
         public string Note = "";
         public string User = "";
@@ -29,9 +30,15 @@ namespace UwfTeacher
         public DateTime LastSeen = DateTime.MinValue;
         public bool Busy;
 
+        /// <summary>界面显示的名字：显示名 > 连接地址。机房总览只在有名字时显示名字，没有才落到 IP。</summary>
         public string DisplayName
         {
-            get { return Name.Length > 0 ? Name : "(未命名)"; }
+            get
+            {
+                if (Alias.Length > 0) return Alias;
+                if (Name.Length > 0) return Name;
+                return "(未命名)";
+            }
         }
     }
 
@@ -216,7 +223,7 @@ namespace UwfTeacher
     {
         public string User = "";
         public string Password = "";
-        public int Parallel = 12;
+        public int Parallel = 24;
         public int LogDays = 30;
         /// <summary>配置里存过密码但解密失败（换了 Windows 账号/计算机），提示用户重新输入。</summary>
         public bool PasswordLost;
@@ -270,6 +277,7 @@ namespace UwfTeacher
                 {
                     Machine m = new Machine();
                     m.Name = Attr(n, "name");
+                    m.Alias = Attr(n, "alias");
                     m.Group = Attr(n, "group");
                     m.Note = Attr(n, "note");
                     m.User = Attr(n, "user");
@@ -311,6 +319,7 @@ namespace UwfTeacher
                     {
                         w.WriteStartElement("machine");
                         w.WriteAttributeString("name", m.Name);
+                        w.WriteAttributeString("alias", m.Alias ?? "");
                         w.WriteAttributeString("group", m.Group ?? "");
                         w.WriteAttributeString("note", m.Note ?? "");
                         w.WriteAttributeString("user", m.User ?? "");
@@ -665,7 +674,7 @@ namespace UwfTeacher
     /// <summary>并发执行器：把一组机器交给多个线程处理，结果回到 UI 线程。</summary>
     public class FleetRunner
     {
-        public int Parallelism = 12;
+        public int Parallelism = 24;
         public Action<Machine> Work;
         public Action<Machine> Started;      // 每台开始时（UI 线程）：让遮罩显示“正在处理哪一台”，不再只有 0 / N
         public Action<Machine> Completed;

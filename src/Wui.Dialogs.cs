@@ -419,14 +419,17 @@ namespace UwfTeacher
         }
 
         // ---------------------------------------------------------------- 批量设置保护层
-        /// <summary>远程批量设置当前生效类型的缓存参数（带常用预设与当前值参考）。</summary>
+        /// <summary>远程批量设置缓存模式（RAM/DISK）与上限 / 警告 / 严重阈值，带常用预设与当前值参考。</summary>
         public static bool OverlayBatch(Window owner, int machineCount, string refName,
                                         int curMax, int curWarn, int curCrit, int curType,
-                                        out int sizeMb, out int warnMb, out int critMb)
+                                        out int sizeMb, out int warnMb, out int critMb,
+                                        out int typeMb, out bool disableProtected)
         {
             sizeMb = 0;
             warnMb = 0;
             critMb = 0;
+            typeMb = 0;
+            disableProtected = true;
 
             Window w = new Window();
             w.Title = "批量设置保护层（缓存）";
@@ -451,32 +454,62 @@ namespace UwfTeacher
             }
             p.Children.Add(WrapText(cur + "\r\n将应用到勾选的 " + machineCount + " 台计算机。", SizeCap, KTextMut));
 
-            // 预设
+            // 缓存模式（RAM / DISK）：默认跟参考机当前模式一致
+            TextBlock lt = Text("缓存模式", SizeCap, true, KTextMut);
+            lt.Margin = new Thickness(0, Space.Lg, 0, Space.Sm);
+            p.Children.Add(lt);
+            RadioButton ramRadio = Radio("内存（RAM）");
+            ramRadio.IsChecked = curType != 1;
+            ramRadio.Margin = new Thickness(0, 0, Space.Xl, 0);
+            RadioButton diskRadio = Radio("磁盘（DISK）");
+            diskRadio.IsChecked = curType == 1;
+            StackPanel radios = HStack();
+            radios.Children.Add(ramRadio);
+            radios.Children.Add(diskRadio);
+            TextBlock typeHint = Text("切换模式重启生效；受保护的机器要先关闭保护", SizeTiny, false, KTextMut2);
+            typeHint.VerticalAlignment = VerticalAlignment.Center;
+            typeHint.Margin = new Thickness(Space.Xl, 0, 0, 0);
+            radios.Children.Add(typeHint);
+            p.Children.Add(radios);
+
+            // 预设：随缓存模式切换——内存按物理内存配（2–16 GB），磁盘可给大（8–50 GB）
             StackPanel presetRow = HStack();
             presetRow.Margin = new Thickness(0, Space.Lg, 0, 0);
             presetRow.Children.Add(Text("常用预设", SizeCap, true, KTextMut));
-            string[] presetNames = { "2 GB", "4 GB", "8 GB", "16 GB" };
-            int[] presetSizes = { 2048, 4096, 8192, 16384 };
 
             int defaultSize = curMax > 0 ? Clamp(curMax, 256, 262144) : 4096;
             TextBox sizeBox = NumBox(defaultSize);
             TextBox warnBox = NumBox(curWarn > 0 ? curWarn : (int)(defaultSize * 0.75));
             TextBox critBox = NumBox(curCrit > 0 ? curCrit : (int)(defaultSize * 0.90));
 
-            for (int i = 0; i < presetNames.Length; i++)
+            Action rebuildPresets = delegate
             {
-                WinButton b = Button(presetNames[i]);
-                b.Padding = new Thickness(10, 5, 10, 6);
-                b.Margin = new Thickness(Space.Sm, 0, 0, 0);
-                int sz = presetSizes[i];
-                b.Click += delegate
+                bool disk = diskRadio.IsChecked == true;
+                string[] names = disk
+                    ? new string[] { "8 GB", "16 GB", "20 GB", "25 GB", "30 GB", "50 GB" }
+                    : new string[] { "2 GB", "4 GB", "8 GB", "16 GB" };
+                int[] sizes = disk
+                    ? new int[] { 8192, 16384, 20480, 25600, 30720, 51200 }
+                    : new int[] { 2048, 4096, 8192, 16384 };
+                for (int i = presetRow.Children.Count - 1; i >= 1; i--) presetRow.Children.RemoveAt(i);
+                for (int i = 0; i < names.Length; i++)
                 {
-                    sizeBox.Text = sz.ToString();
-                    warnBox.Text = ((int)(sz * 0.75)).ToString();
-                    critBox.Text = ((int)(sz * 0.90)).ToString();
-                };
-                presetRow.Children.Add(b);
-            }
+                    WinButton b = Button(names[i]);
+                    b.Padding = new Thickness(10, 5, 10, 6);
+                    b.Margin = new Thickness(Space.Sm, 0, 0, 0);
+                    int sz = sizes[i];
+                    b.Click += delegate
+                    {
+                        sizeBox.Text = sz.ToString();
+                        warnBox.Text = ((int)(sz * 0.75)).ToString();
+                        critBox.Text = ((int)(sz * 0.90)).ToString();
+                    };
+                    presetRow.Children.Add(b);
+                }
+            };
+            ramRadio.Checked += delegate { rebuildPresets(); };
+            ramRadio.Unchecked += delegate { rebuildPresets(); };
+            rebuildPresets();
             p.Children.Add(presetRow);
 
             // 三项输入
@@ -499,20 +532,28 @@ namespace UwfTeacher
             }
             p.Children.Add(table);
 
+            // 保护中的机器切换模式时怎么办
+            CheckBox disableChk = Check("受保护机器：先排队关闭保护，重启一次后重跑本操作完成切换");
+            disableChk.IsChecked = true;
+            disableChk.Margin = new Thickness(0, Space.Lg, 0, 0);
+            p.Children.Add(disableChk);
+
             TextBlock note = WrapText(
                 "上限：写入能占用的最大缓存；缓存写满后写入会失败，严重时重启会黑屏。\r\n" +
                 "警告 / 严重阈值：占用达到这两个值时事件日志会提醒，方便提前清理。\r\n" +
                 "要求：警告 ≤ 上限，严重 ≤ 上限，严重 ≥ 警告。\r\n" +
-                "• 只修改「当前生效类型」（内存 RAM 或 磁盘 DISK）的保护层参数；另一套参数要切到那个类型时再设置，" +
-                "切换类型需要先关闭保护并重启，本对话框不做切换。\r\n" +
-                "• 改动重启后生效（和本机「磁盘与缓存」页一样）。\r\n" +
-                "• 机房建议 4–8 GB；内存紧张就用磁盘 DISK 类型并配 4 GB 以上。",
+                "• 不切换模式时只改参数，重启一次生效；机房建议 4–8 GB，内存紧张就用磁盘 DISK 类型并配 4 GB 以上。\r\n" +
+                "• 切换模式（内存 ↔ 磁盘）：UWF 要求当前会话已关闭保护才能切换。勾选上面的选项时，受保护的机器会先排队关闭保护，" +
+                "重启一次后回来重跑本对话框完成切换，最后再启动保护——前后共两次重启。\r\n" +
+                "• 磁盘缓存至少 1024 MB，切换时 UWF 会按这个大小在系统盘上创建缓存文件，硬盘要留出同样大的空间。\r\n" +
+                "• 设置完成后会回读每台机器「下次启动」的配置，确认改动真的排队成功（「未生效」的机器会写明原因）。",
                 SizeTiny, KTextMut2);
             note.Margin = new Thickness(0, Space.Md, 0, 0);
             p.Children.Add(note);
 
             bool ok = false;
-            int chosenSize = 0, chosenWarn = 0, chosenCrit = 0;   // C#5 匿名方法不能捕获 out 参数
+            int chosenSize = 0, chosenWarn = 0, chosenCrit = 0, chosenType = 0;   // C#5 匿名方法不能捕获 out 参数
+            bool chosenDisable = true;
             StackPanel btns = HStack();
             btns.HorizontalAlignment = HorizontalAlignment.Right;
             btns.Margin = new Thickness(0, Space.Xl, 0, 0);
@@ -524,9 +565,11 @@ namespace UwfTeacher
             okBtn.Margin = new Thickness(Space.Sm, 0, 0, 0);
             okBtn.Click += delegate
             {
+                bool disk = diskRadio.IsChecked == true;
+                int minSize = disk ? 1024 : 256;
                 int size = IntOf(sizeBox, -1), warn = IntOf(warnBox, -1), crit = IntOf(critBox, -1);
                 string err = null;
-                if (size < 256) err = "上限不能小于 256 MB。";
+                if (size < minSize) err = "上限不能小于 " + minSize + " MB" + (disk ? "——磁盘缓存会按这个大小在系统盘上创建缓存文件。" : "。");
                 else if (warn > size) err = "警告阈值不能大于上限。";
                 else if (crit > size) err = "严重阈值不能大于上限。";
                 else if (crit < warn) err = "严重阈值不能小于警告阈值。";
@@ -538,6 +581,8 @@ namespace UwfTeacher
                 chosenSize = size;
                 chosenWarn = warn;
                 chosenCrit = crit;
+                chosenType = disk ? 1 : 0;
+                chosenDisable = disableChk.IsChecked == true;
                 ok = true;
                 w.Close();
             };
@@ -552,6 +597,8 @@ namespace UwfTeacher
                 sizeMb = chosenSize;
                 warnMb = chosenWarn;
                 critMb = chosenCrit;
+                typeMb = chosenType;
+                disableProtected = chosenDisable;
             }
             return ok;
         }
