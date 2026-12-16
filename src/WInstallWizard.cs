@@ -54,6 +54,10 @@ namespace UwfTeacher
         private bool _stopAuto;
         private int _lastOk, _lastBad;
 
+        /// <summary>本轮自动流程里“本来就已经暂停还原”的机器：不用再关保护，也不用重启。</summary>
+        private readonly HashSet<Machine> _alreadyOff = new HashSet<Machine>();
+        private readonly object _alreadyOffLock = new object();
+
         private TextBlock _machineCount;
         private Border _busyPill;
 
@@ -646,6 +650,7 @@ namespace UwfTeacher
         {
             _stopAuto = false;
             _autoPhase = 0;
+            lock (_alreadyOffLock) _alreadyOff.Clear();
             LogLine("自动流程开始：目标 " + Checked().Count + " 台，依次执行 6 个阶段。");
             RunPhase(0);
         }
@@ -654,9 +659,9 @@ namespace UwfTeacher
         {
             _autoPhase = idx;
             if (idx == 0)
-                RunStep("暂停还原", delegate(Machine m) { return Remote.Action(TargetFor(m), "disable", m.State); }, _s1);
+                RunStep("暂停还原", delegate(Machine m) { return EnsureProtectionOff(m); }, _s1);
             else if (idx == 1)
-                RunStep("重启", delegate(Machine m) { return Remote.Action(TargetFor(m), "restart", m.State); }, _s2);
+                RunStep("重启", delegate(Machine m) { return RestartUnlessAlreadyOff(m); }, _s2);
             else if (idx == 2)
                 RunStep("等待在线", delegate(Machine m) { return WaitOnlineResult(m); }, _s3);
             else if (idx == 3)
@@ -718,6 +723,48 @@ namespace UwfTeacher
             _stopAuto = true;
             if (_runner != null) _runner.Cancel();
             LogLine("已请求取消：当前阶段结束后停止，不再执行后续阶段。");
+        }
+
+        /// <summary>
+        /// 阶段 1 关闭保护：先看目标机此刻是不是本来就没在保护（已暂停还原 / 维修模式）。
+        /// 这类机器不用再关一次，也不用重启，直接进第 3 阶段等待在线。
+        /// </summary>
+        private UwfResult EnsureProtectionOff(Machine m)
+        {
+            Beat("正在确认 " + m.Name + " 是否已经在暂停还原…");
+            RemoteState st = Remote.Query(TargetFor(m), 20000);
+            m.State = st;
+            m.LastSeen = DateTime.Now;
+            if (st != null && st.Ok && st.UwfPresent && !st.FilterCurrent)
+            {
+                lock (_alreadyOffLock) _alreadyOff.Add(m);
+                PostLog("  · " + m.Name + " 本来就在暂停还原，跳过关闭保护和重启。");
+                return SkipResult("已在暂停还原，跳过关闭保护");
+            }
+            return Remote.Action(TargetFor(m), "disable", m.State);
+        }
+
+        /// <summary>阶段 2 重启：上一阶段判定为已暂停还原的机器不用重启。</summary>
+        private UwfResult RestartUnlessAlreadyOff(Machine m)
+        {
+            lock (_alreadyOffLock)
+            {
+                if (_alreadyOff.Contains(m))
+                {
+                    PostLog("  · " + m.Name + " 已在暂停还原，跳过重启，直接进入下一步。");
+                    return SkipResult("已在暂停还原，跳过重启");
+                }
+            }
+            return Remote.Action(TargetFor(m), "restart", m.State);
+        }
+
+        /// <summary>“什么都没做但算成功”的结果：ExitCode 默认 0，批量流程按成功统计。</summary>
+        private static UwfResult SkipResult(string note)
+        {
+            UwfResult r = new UwfResult();
+            r.Command = note;
+            r.StdOut = note;
+            return r;
         }
 
         private UwfResult WaitOnlineResult(Machine m)

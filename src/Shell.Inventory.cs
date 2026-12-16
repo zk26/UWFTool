@@ -75,11 +75,14 @@ namespace UwfTeacher
             WinButton check = BarBtn("连接体检", delegate { DiagnoseChecked(); }, false);
             WinButton diagAll = BarBtn("全部体检", delegate { DiagnoseMachines(new List<Machine>(_fleet)); }, false);
             WinButton exportList = BarBtn("导出清单", delegate { ExportMachines(); }, false);
+            WinButton rename = BarBtn("批量重命名", delegate { RenameSelectedMachines(); }, false);
             check.Margin = new Thickness(0, 0, Wui.Space.Sm, 0);
             diagAll.Margin = new Thickness(0, 0, Wui.Space.Sm, 0);
+            exportList.Margin = new Thickness(0, 0, Wui.Space.Sm, 0);
             bar2.Children.Add(check);
             bar2.Children.Add(diagAll);
             bar2.Children.Add(exportList);
+            bar2.Children.Add(rename);
             bar.Children.Add(bar2);
             page.Children.Add(bar);
 
@@ -182,13 +185,20 @@ namespace UwfTeacher
             // ListView + GridView：列宽能拖动调整，悬浮有整行详情
             _invList = new ListView();
             GridView view = new GridView();
-            view.Columns.Add(InvCol("名称 / 地址", 190, delegate(TextBlock t, Machine m)
+            // 名称和地址拆成两列：克隆机常同名，地址（IP）才是区分它们的依据，
+            // 挤在一列里既看不全也没法按地址排序核对
+            view.Columns.Add(InvCol("名称", 150, delegate(TextBlock t, Machine m)
             {
-                t.Text = m.DisplayName;
+                t.Text = m.Alias.Length > 0 ? m.Alias : "—";
                 t.FontWeight = FontWeights.SemiBold;
             }));
-            view.Columns.Add(InvCol("分组", 120, delegate(TextBlock t, Machine m) { t.Text = m.Group; }));
-            view.Columns.Add(InvCol("备注", 420, delegate(TextBlock t, Machine m)
+            view.Columns.Add(InvCol("地址", 170, delegate(TextBlock t, Machine m)
+            {
+                t.Text = m.Name;
+                t.SetResourceReference(TextBlock.ForegroundProperty, Wui.KTextMut);
+            }));
+            view.Columns.Add(InvCol("分组", 110, delegate(TextBlock t, Machine m) { t.Text = m.Group; }));
+            view.Columns.Add(InvCol("备注", 380, delegate(TextBlock t, Machine m)
             {
                 t.Text = m.Note;
                 t.SetResourceReference(TextBlock.ForegroundProperty, Wui.KTextMut);
@@ -219,6 +229,7 @@ namespace UwfTeacher
                 if (sel.Count > 0)
                 {
                     menu.Items.Add(MenuItemOf("编辑所选（" + sel.Count + " 台）…", delegate { EditSelectedMachine(); }));
+                    menu.Items.Add(MenuItemOf("批量重命名（" + sel.Count + " 台）…", delegate { RenameSelectedMachines(); }));
                     menu.Items.Add(MenuItemOf("复制地址", delegate
                     {
                         List<string> addrs = new List<string>();
@@ -725,6 +736,189 @@ namespace UwfTeacher
             AfterFleetChanged();
         }
 
+        /// <summary>
+        /// 批量重命名：把选中的机器按顺序改成「前缀 + 序号」。
+        /// 默认只改显示名（连接地址不动，改错也连得上）；也可以连地址一起改。
+        /// </summary>
+        private void RenameSelectedMachines()
+        {
+            List<Machine> sel = SelectedInventoryMachines();
+            if (sel.Count == 0) { Wui.Message(this, "提示", "请先选中要重命名的计算机（Ctrl / Shift 可多选）。"); return; }
+            // 按清单里的先后排：SelectedItems 是点击顺序，拿它编号会乱
+            List<Machine> ordered = new List<Machine>();
+            foreach (Machine m in _fleet) if (sel.Contains(m)) ordered.Add(m);
+            sel = ordered;
+
+            Window w = new Window();
+            Grid body;
+            Wui.Frame(w, "批量重命名", out body, 600, 0, false);
+            w.SizeToContent = SizeToContent.Height;
+            Wui.Center(w, IsVisible ? this : null);
+
+            StackPanel p = new StackPanel();
+            p.Margin = new Thickness(Wui.Space.Xxl, Wui.Space.Sm, Wui.Space.Xxl, Wui.Space.Xxl);
+
+            TextBlock intro = Wui.Wrap(Wui.Text("按顺序给选中的 " + sel.Count + " 台计算机改名。", Wui.SizeCap, false, Wui.KTextMut));
+            intro.Margin = new Thickness(0, 0, 0, Wui.Space.Md);
+            p.Children.Add(intro);
+
+            p.Children.Add(Wui.Text("重命名对象", Wui.SizeCap, true, Wui.KText));
+            StackPanel objBox = Wui.VStack();
+            objBox.Margin = new Thickness(0, Wui.Space.Xs, 0, Wui.Space.Md);
+            RadioButton rnAlias = Wui.Radio("只改显示名（推荐：连接地址不变，不影响远程操作）");
+            rnAlias.IsChecked = true;
+            RadioButton rnBoth = Wui.Radio("显示名和连接地址一起改（新名字必须能解析，否则会连不上）");
+            objBox.Children.Add(rnAlias);
+            objBox.Children.Add(rnBoth);
+            p.Children.Add(objBox);
+
+            p.Children.Add(Wui.Text("名称格式", Wui.SizeCap, true, Wui.KText));
+            StackPanel fmt = Wui.HStack();
+            fmt.Margin = new Thickness(0, Wui.Space.Xs, 0, Wui.Space.Md);
+            TextBox prefix = Wui.Input("PC-");
+            prefix.Width = 120;
+            prefix.Margin = new Thickness(0, 0, Wui.Space.Md, 0);
+            fmt.Children.Add(prefix);
+            TextBlock fl1 = Wui.Text("起始", Wui.SizeCap, false, Wui.KTextMut);
+            fl1.VerticalAlignment = VerticalAlignment.Center;
+            fl1.Margin = new Thickness(0, 0, Wui.Space.Sm, 0);
+            fmt.Children.Add(fl1);
+            TextBox from = Wui.Input("1");
+            from.Width = 56;
+            from.Margin = new Thickness(0, 0, Wui.Space.Md, 0);
+            fmt.Children.Add(from);
+            TextBlock fl2 = Wui.Text("位数（2 → PC-01）", Wui.SizeCap, false, Wui.KTextMut);
+            fl2.VerticalAlignment = VerticalAlignment.Center;
+            fl2.Margin = new Thickness(0, 0, Wui.Space.Sm, 0);
+            fmt.Children.Add(fl2);
+            TextBox digits = Wui.Input("2");
+            digits.Width = 56;
+            fmt.Children.Add(digits);
+            p.Children.Add(fmt);
+
+            p.Children.Add(Wui.Text("编号顺序", Wui.SizeCap, true, Wui.KText));
+            StackPanel sortBox = Wui.HStack();
+            sortBox.Margin = new Thickness(0, Wui.Space.Xs, 0, Wui.Space.Md);
+            RadioButton rnOrder = Wui.Radio("按清单顺序");
+            rnOrder.IsChecked = true;
+            rnOrder.Margin = new Thickness(0, 0, Wui.Space.Lg, 0);
+            RadioButton rnAddr = Wui.Radio("按地址（IP）排序");
+            rnAddr.Margin = new Thickness(0, 0, Wui.Space.Lg, 0);
+            RadioButton rnName = Wui.Radio("按现有名称排序");
+            sortBox.Children.Add(rnOrder);
+            sortBox.Children.Add(rnAddr);
+            sortBox.Children.Add(rnName);
+            p.Children.Add(sortBox);
+
+            TextBlock preview = Wui.Text("", Wui.SizeTiny, false, Wui.KAccent);
+            preview.Margin = new Thickness(0, 0, 0, Wui.Space.Lg);
+            p.Children.Add(preview);
+
+            Action update = delegate
+            {
+                List<Machine> list = SortForRename(sel, rnAddr.IsChecked == true, rnName.IsChecked == true);
+                int a = Math.Max(1, ParseNum(from, 1));
+                int d = Math.Max(1, Math.Min(4, ParseNum(digits, 2)));
+                string pf = prefix.Text ?? "";
+                preview.Text = "将改名为：" + pf + a.ToString("D" + d) + " … " +
+                               pf + (a + list.Count - 1).ToString("D" + d) + "（共 " + list.Count + " 台）";
+            };
+            prefix.TextChanged += delegate { update(); };
+            from.TextChanged += delegate { update(); };
+            digits.TextChanged += delegate { update(); };
+            rnOrder.Checked += delegate { update(); };
+            rnAddr.Checked += delegate { update(); };
+            rnName.Checked += delegate { update(); };
+            update();
+
+            StackPanel btns = Wui.HStack();
+            btns.HorizontalAlignment = HorizontalAlignment.Right;
+            WinButton ok = Wui.PrimaryButton("开始重命名");
+            ok.Padding = BarPad();
+            ok.Margin = new Thickness(0, 0, Wui.Space.Sm, 0);
+            WinButton cancel = Wui.Button("取消");
+            cancel.Padding = BarPad();
+            btns.Children.Add(ok);
+            btns.Children.Add(cancel);
+            p.Children.Add(btns);
+            body.Children.Add(p);
+
+            bool okClicked = false;
+            ok.Click += delegate { okClicked = true; w.Close(); };
+            cancel.Click += delegate { w.Close(); };
+            w.ShowDialog();
+            if (!okClicked) return;
+
+            List<Machine> targets = SortForRename(sel, rnAddr.IsChecked == true, rnName.IsChecked == true);
+            int start = Math.Max(1, ParseNum(from, 1));
+            int d2 = Math.Max(1, Math.Min(4, ParseNum(digits, 2)));
+            string pfx = prefix.Text ?? "";
+            bool alsoAddr = rnBoth.IsChecked == true;
+
+            // 先整体校验一遍再动手：改到一半失败会留下半新半旧的清单
+            string conflict = "";
+            for (int i = 0; i < targets.Count; i++)
+            {
+                string nm = pfx + (start + i).ToString("D" + d2);
+                if (!alsoAddr) continue;
+                if (!IsValidHost(nm)) { conflict = "「" + nm + "」不是合法的计算机名 / IP 地址。"; break; }
+                Machine other;
+                if (_byName.TryGetValue(nm, out other) && !targets.Contains(other))
+                {
+                    conflict = "清单里已经有「" + nm + "」这台机器，不能重名。";
+                    break;
+                }
+            }
+            if (conflict.Length > 0)
+            {
+                Wui.Message(this, "不能重命名", conflict + "\r\n\r\n请换个前缀或起始编号再试。");
+                return;
+            }
+
+            for (int i = 0; i < targets.Count; i++)
+            {
+                string nm = pfx + (start + i).ToString("D" + d2);
+                if (alsoAddr) targets[i].Name = nm;
+                targets[i].Alias = nm;
+            }
+            Log.Info("批量重命名 " + targets.Count + " 台：" + pfx + start.ToString("D" + d2) + " 起" +
+                     (alsoAddr ? "（含连接地址）" : "（只改显示名）"));
+            AfterFleetChanged();
+            Wui.Message(this, "完成", "已重命名 " + targets.Count + " 台计算机。");
+        }
+
+        /// <summary>重命名用的排序：清单顺序 / 按地址（IP 数值，主机名排在后面）/ 按现有名称。</summary>
+        private static List<Machine> SortForRename(List<Machine> sel, bool byAddress, bool byName)
+        {
+            List<Machine> list = new List<Machine>(sel);
+            if (byAddress)
+            {
+                list.Sort(delegate(Machine a, Machine b)
+                {
+                    long x = IpSortKey(a.Name), y = IpSortKey(b.Name);
+                    if (x != y) return x < y ? -1 : 1;
+                    return string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
+                });
+            }
+            else if (byName)
+            {
+                list.Sort(delegate(Machine a, Machine b)
+                {
+                    return string.Compare(a.DisplayName, b.DisplayName, StringComparison.OrdinalIgnoreCase);
+                });
+            }
+            return list;
+        }
+
+        private static long IpSortKey(string s)
+        {
+            System.Net.IPAddress ip;
+            if (!System.Net.IPAddress.TryParse(s ?? "", out ip)) return long.MaxValue;
+            byte[] b = ip.GetAddressBytes();
+            if (b.Length != 4) return long.MaxValue;
+            return ((long)b[0] << 24) | ((long)b[1] << 16) | ((long)b[2] << 8) | b[3];
+        }
+
         private void EditSelectedMachine()
         {
             List<Machine> sel = SelectedInventoryMachines();
@@ -938,6 +1132,10 @@ namespace UwfTeacher
 
                 // 扫描放后台线程：界面保持可响应，进度与结果封送回 UI 线程
                 System.Threading.SynchronizationContext ui = System.Threading.SynchronizationContext.Current;
+                // 停止信号只能用普通 bool：w.IsLoaded 是依赖属性，后台线程访问会抛异常，
+                // 被 Parallel.For 包成“发生一个或多个错误”整次扫描直接失败。
+                bool[] stopFlag = new bool[1];
+                w.Closed += delegate { stopFlag[0] = true; };
                 System.Threading.Tasks.Task.Factory.StartNew(delegate
                 {
                     List<string> found = null;
@@ -956,7 +1154,7 @@ namespace UwfTeacher
                                     status.Text = "正在探测 " + curIp + "…（" + done + " / " + total + "）";
                                 }, null);
                             },
-                            delegate { return _closed || !w.IsLoaded; });
+                            delegate { return stopFlag[0] || _closed; });
                     }
                     catch (Exception ex)
                     {
@@ -967,7 +1165,7 @@ namespace UwfTeacher
                     if (ui == null) return;
                     ui.Post(delegate
                     {
-                        if (_closed || !w.IsLoaded) return;
+                        if (_closed || stopFlag[0]) return;
                         start.IsEnabled = true;
                         bar.Visibility = Visibility.Collapsed;
                         if (err != null)

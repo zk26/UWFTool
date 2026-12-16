@@ -50,6 +50,8 @@ namespace UwfTeacher
 
         private CancellationTokenSource _cts;
         private bool _running;
+        /// <summary>老师是否亲手勾过复选框：只有亲手勾过才按“勾选”加入，否则按“全部在线机器”加入。</summary>
+        private bool _userPicked;
 
         public List<Machine> Result = new List<Machine>();
 
@@ -252,6 +254,9 @@ namespace UwfTeacher
 
             r.Sel = Wui.Check("");
             r.Sel.VerticalAlignment = VerticalAlignment.Center;
+            // Click 只在用户真的点了才触发（代码设 IsChecked 不会），
+            // 用来区分「老师自己勾的」和「探测完自动勾的」。
+            r.Sel.Click += delegate { _userPicked = true; };
             r.Sel.Checked += delegate { h.Selected = true; UpdateCounts(); };
             r.Sel.Unchecked += delegate { h.Selected = false; UpdateCounts(); };
             g.Children.Add(r.Sel);
@@ -624,30 +629,46 @@ namespace UwfTeacher
 
         private void SetAll(bool on)
         {
+            _userPicked = true;
             foreach (Row r in _rows.Values) r.Sel.IsChecked = on;
         }
 
         private void SelectUwfOnly()
         {
+            _userPicked = true;
             foreach (Row r in _rows.Values)
                 r.Sel.IsChecked = r.H.Probe != null && r.H.Probe.UwfOk;
         }
 
         private void UpdateCounts()
         {
-            int n = 0;
-            foreach (Host h in _hosts) if (h.Selected) n++;
-            _btnAdd.Content = "加入机器清单 (" + n + ")";
-            _btnAdd.IsEnabled = n > 0;
+            int n = 0, ready = 0;
+            foreach (Host h in _hosts)
+            {
+                if (h.Selected) n++;
+                if (h.Probe != null) ready++;
+            }
+            // 没亲手勾过机器时按钮也要能点：按「全部在线机器」加入，
+            // 否则老师搜到几十台却看到一个灰掉的按钮，只会以为功能坏了。
+            if (_userPicked && n > 0)
+            {
+                _btnAdd.Content = "加入机器清单 (" + n + ")";
+                _btnAdd.IsEnabled = true;
+            }
+            else
+            {
+                _btnAdd.Content = "加入全部在线机器 (" + ready + ")";
+                _btnAdd.IsEnabled = ready > 0;
+            }
         }
 
         private void Accept()
         {
             Result.Clear();
             HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            // 一台都没勾时按「所有探测到的 UWF 机器」加入：老师看到按钮可用却提示“请先勾选”
-            // 很容易以为功能坏了，这里按最合理的默认行为兜底。
-            bool anySelected = false;
+            // 老师亲手勾过 → 只加勾选的；没勾过 → 把探测完成的在线机器全加进来。
+            // 以前没勾时只加「确认有 UWF」的，一旦账号/防火墙不对就会“搜到 40 台只加进 1 台”。
+            bool anySelected = _userPicked;
             foreach (Host h in _hosts) { if (h.Selected) { anySelected = true; break; } }
             foreach (Host h in _hosts)
             {
@@ -655,16 +676,21 @@ namespace UwfTeacher
                 {
                     if (!h.Selected) continue;
                 }
-                else if (h.Probe == null || !h.Probe.UwfOk) continue;
+                else if (h.Probe == null) continue;
                 if (h.Probe == null) continue;   // 还没探测完的机器不要加进清单：会显示“无法连接”且说明列一片空白
                 string name = h.Name.Length > 0 ? h.Name : h.Ip;
-                if (!seen.Add(name)) continue;
+                if (!seen.Add(name))
+                {
+                    // 克隆系统经常多台同名：重名时改用 IP，别把第二台直接吞掉
+                    name = h.Ip;
+                    if (!seen.Add(name)) continue;
+                }
                 Machine m = new Machine();
                 m.Name = name;
                 if (h.Name.Length > 0) m.Note = h.Ip;
                 m.Group = "扫描 " + PrefixOf(h.Ip);
                 m.State = new RemoteState();
-                m.State.Ok = true;
+                m.State.Ok = h.Probe.WmiOk;
                 m.State.Transport = RemoteTransport.Wmi;
                 m.State.UwfPresent = h.Probe.UwfOk;
                 m.State.FilterCurrent = h.Probe.FilterCurrent;
@@ -672,7 +698,9 @@ namespace UwfTeacher
                 m.State.ServicingCurrent = h.Probe.Servicing;
                 m.State.ServicingNext = m.State.ServicingCurrent;
                 m.State.Error = h.Probe.WmiOk ? "" : h.Probe.Error;
-                m.StatusText = "正常";
+                // 读不到状态的机器也要如实显示“读不到”，不能假装正常，
+                // 否则老师以为已经配好了，刷新时才全部报红。
+                m.StatusText = h.Probe.WmiOk ? "正常" : "读不到状态";
                 m.LastSeen = DateTime.Now;
                 if (m.State.UwfPresent)
                 {
@@ -689,9 +717,8 @@ namespace UwfTeacher
                 Wui.Message(this, "没有可加入的机器",
                     _hosts.Count == 0
                         ? "还没有扫描结果。请先点「开始搜索」。"
-                        : "这次没有探测到可加入的 UWF 机器。\r\n\r\n" +
-                          "常见原因：学生机没开机、防火墙拦了 WMI，或者没填学生机管理员账号" +
-                          "（用当前账号扫描通常读不到状态，请到「机器清单」填账号后再搜）。");
+                        : "这次没有探测到可加入的在线机器。\r\n\r\n" +
+                          "常见原因：学生机没开机、和教师机不在同一网段，或者网段范围没写对。");
                 return;
             }
             DialogResult = true;

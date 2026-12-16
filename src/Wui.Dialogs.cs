@@ -716,15 +716,19 @@ namespace UwfTeacher
         /// <summary>更新进度；total 小于等于 0 时只刷新说明文字。线程安全。</summary>
         public void SetProgress(int done, int total, string text)
         {
-            if (!IsLoaded)
+            // 先缓存再统一封送到 UI 线程：IsLoaded 是依赖属性，
+            // 后台线程直接访问会抛“调用线程无法访问此对象”，
+            // 整个批量任务就被这个异常打断（安装阶段 45 台全失败就是这个原因）。
+            _pendingDone = done;
+            _pendingTotal = total;
+            if (text != null) _pendingText = text;
+            _hasPending = true;
+            _ui.BeginInvoke(new Action(delegate
             {
-                _pendingDone = done;
-                _pendingTotal = total;
-                if (text != null) _pendingText = text;
-                _hasPending = true;
-                return;
-            }
-            _ui.BeginInvoke(new Action(delegate { Apply(done, total, text); }));
+                if (!_hasPending) return;
+                _hasPending = false;
+                Apply(_pendingDone, _pendingTotal, _pendingText);
+            }));
         }
 
         private void Apply(int done, int total, string text)
