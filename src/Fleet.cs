@@ -240,6 +240,8 @@ namespace UwfTeacher
         public int DiskSizeMb = 8192;
         public int DiskWarnMb = 6144;
         public int DiskCritMb = 7680;
+        /// <summary>用户点过“稍后更新”的版本号：启动时不再为该版本弹提醒（红点仍显示，点版本号可再进）。</summary>
+        public string SkipUpdate = "";
         /// <summary>最近一次成功部署/卸载的便携版完整目录（学生机上的路径）。
         /// 卸载向导直接预填，保证与安装向导用的是同一个目录，避免多台主机目录不一致。</summary>
         public string PortDir = "";

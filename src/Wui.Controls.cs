@@ -382,7 +382,7 @@ namespace UwfTeacher
             r["LvRow"] = lvRow;
 
             Style head = new Style(typeof(GridViewColumnHeader));
-            head.Setters.Add(Set(GridViewColumnHeader.PaddingProperty, new Thickness(10, 0, 10, 0)));
+            head.Setters.Add(Set(GridViewColumnHeader.PaddingProperty, new Thickness(12, 7, 12, 7)));
             head.Setters.Add(Set(GridViewColumnHeader.ForegroundProperty, new DynamicResourceExtension(KTextMut)));
             head.Setters.Add(new Setter(GridViewColumnHeader.TemplateProperty, MakeGridHeadTemplate()));
             r["GridHead"] = head;
@@ -506,19 +506,25 @@ namespace UwfTeacher
 
         private static ControlTemplate MakeGridHeadTemplate()
         {
+            // 根必须是 Grid 而不是 Border：Border（Decorator）通过 FrameworkElementFactory
+            // 挂两个子级（ContentPresenter + 分割线）会导致 WPF 布局递归失控，
+            // 点“机器清单”页直接栈溢出闪退（0xC00000FD，WindowsBase 内）。
+            FrameworkElementFactory root = new FrameworkElementFactory(typeof(Grid));
             FrameworkElementFactory bd = new FrameworkElementFactory(typeof(Border));
-            bd.SetValue(Border.BackgroundProperty, new DynamicResourceExtension(KCard));
+            // 淡灰表头与白色行区分开，底部 1px 分割线收边
+            bd.SetValue(Border.BackgroundProperty, new DynamicResourceExtension(KCardSub));
             bd.SetValue(Border.PaddingProperty, new TemplateBindingExtension(GridViewColumnHeader.PaddingProperty));
             FrameworkElementFactory cp = new FrameworkElementFactory(typeof(ContentPresenter));
             cp.SetValue(ContentPresenter.HorizontalAlignmentProperty, HorizontalAlignment.Left);
             bd.AppendChild(cp);
+            root.AppendChild(bd);
             FrameworkElementFactory line = new FrameworkElementFactory(typeof(Rectangle));
             line.SetValue(Shape.FillProperty, new DynamicResourceExtension(KDivider));
             line.SetValue(FrameworkElement.HeightProperty, 1.0);
             line.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Bottom);
-            bd.AppendChild(line);
+            root.AppendChild(line);
             ControlTemplate t = new ControlTemplate(typeof(GridViewColumnHeader));
-            t.VisualTree = bd;
+            t.VisualTree = root;
             return t;
         }
 
@@ -530,7 +536,7 @@ namespace UwfTeacher
             bd.SetValue(Border.BackgroundProperty, Brushes.Transparent);
             bd.SetValue(Border.BorderThicknessProperty, new Thickness(0, 0, 0, 1));
             bd.SetValue(Border.BorderBrushProperty, new DynamicResourceExtension(KDivider));
-            bd.SetValue(Border.PaddingProperty, new Thickness(12, 7, 12, 7));
+            bd.SetValue(Border.PaddingProperty, new Thickness(12, 9, 12, 9));
             FrameworkElementFactory gvp = new FrameworkElementFactory(typeof(GridViewRowPresenter));
             gvp.SetValue(FrameworkElement.SnapsToDevicePixelsProperty, true);
             bd.AppendChild(gvp);

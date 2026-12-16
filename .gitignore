@@ -4,6 +4,7 @@ dist/
 *.dll
 *.cer
 *.zip
+installer.iss
 
 # Logs
 dist/logs/

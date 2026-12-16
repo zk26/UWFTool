@@ -1,0 +1,409 @@
+// 应用内更新：GitHub 查询最新版本 → 多源测速下载（GitHub / 两个加速代理 / Gitee）→ 校验解压 → 替换自身重启。
+// C#5 + csc 编译，不用 async/await 语法糖之外的新特性。
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.IO.Compression;
+using System.Net;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using WinButton = System.Windows.Controls.Button;
+
+namespace UwfTeacher
+{
+    public static class Updater
+    {
+        public class Release
+        {
+            public string Tag = "";
+            public string Ver = "";
+            public string Notes = "";
+        }
+
+        private const string GithubApi = "https://api.github.com/repos/zk26/UWFTool/releases/latest";
+        private const string GiteeApi = "https://gitee.com/api/v5/repos/ikee002/UWFTool/releases/latest";
+        // 下载源优先级在点击下载时现场测速决定，这里是候选池：官方 GitHub → 两个加速代理 → Gitee 镜像
+        private const string GithubDownload = "https://github.com/zk26/UWFTool/releases/download/{0}/UWFtool-v{1}.zip";
+        private const string ProxyA = "https://ghfast.top/https://github.com/zk26/UWFTool/releases/download/{0}/UWFtool-v{1}.zip";
+        private const string ProxyB = "https://gh-proxy.com/https://github.com/zk26/UWFTool/releases/download/{0}/UWFtool-v{1}.zip";
+        private const string GiteeDownload = "https://gitee.com/ikee002/UWFTool/releases/download/{0}/UWFtool-v{1}.zip";
+
+        static Updater()
+        {
+            try
+            {
+                // 部分 Win7/老系统默认没开 TLS1.2，GitHub/Gitee 全要它
+                ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
+            }
+            catch { }
+        }
+
+        // ---------------------------------------------------------------- 版本比较
+
+        public static int CompareVersion(string a, string b)
+        {
+            Version va, vb;
+            if (!TryVer(a, out va) || !TryVer(b, out vb)) return 0;
+            return va.CompareTo(vb);
+        }
+
+        private static bool TryVer(string s, out Version v)
+        {
+            v = null;
+            if (string.IsNullOrEmpty(s)) return false;
+            Match m = Regex.Match(s, @"v?(\d+\.\d+\.\d+)");
+            return m.Success && Version.TryParse(m.Groups[1].Value, out v);
+        }
+
+        // ---------------------------------------------------------------- 查询最新版本
+
+        /// <summary>查最新 release：GitHub API 优先，失败退 Gitee API。全部失败返回 null。</summary>
+        public static Release CheckLatest()
+        {
+            Release r = CheckGithub();
+            if (r != null) return r;
+            return CheckGitee();
+        }
+
+        private static Release CheckGithub()
+        {
+            try { return ParseTag(HttpGet(GithubApi, 8000, delegate(HttpWebRequest q) { q.Accept = "application/vnd.github+json"; })); }
+            catch { return null; }
+        }
+
+        private static Release CheckGitee()
+        {
+            try { return ParseTag(HttpGet(GiteeApi, 8000, null)); }
+            catch { return null; }
+        }
+
+        private static Release ParseTag(string json)
+        {
+            if (string.IsNullOrEmpty(json)) return null;
+            Match m = Regex.Match(json, "\"tag_name\"\\s*:\\s*\"([^\"]+)\"");
+            if (!m.Success) return null;
+            Version v;
+            if (!TryVer(m.Groups[1].Value, out v)) return null;
+            Release r = new Release();
+            r.Tag = m.Groups[1].Value;
+            r.Ver = v.ToString();
+            Match n = Regex.Match(json, "\"body\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"");
+            if (n.Success)
+            {
+                r.Notes = n.Groups[1].Value
+                    .Replace("\\r\\n", "\r\n").Replace("\\n", "\r\n")
+                    .Replace("\\\"", "\"").Replace("\\\\", "\\");
+                if (r.Notes.Length > 800) r.Notes = r.Notes.Substring(0, 800) + "…";
+            }
+            return r;
+        }
+
+        private static string HttpGet(string url, int timeoutMs, Action<HttpWebRequest> init)
+        {
+            HttpWebRequest q = (HttpWebRequest)WebRequest.Create(url);
+            q.UserAgent = "UWFtool-Updater";
+            q.Timeout = timeoutMs;
+            q.ReadWriteTimeout = timeoutMs;
+            if (init != null) init(q);
+            using (HttpWebResponse resp = (HttpWebResponse)q.GetResponse())
+            using (StreamReader sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+            {
+                return sr.ReadToEnd();
+            }
+        }
+
+        // ---------------------------------------------------------------- 多源测速下载
+
+        private static string[] Candidates(Release rel)
+        {
+            return new string[]
+            {
+                string.Format(GithubDownload, rel.Tag, rel.Ver),
+                string.Format(ProxyA, rel.Tag, rel.Ver),
+                string.Format(ProxyB, rel.Tag, rel.Ver),
+                string.Format(GiteeDownload, rel.Tag, rel.Ver),
+            };
+        }
+
+        /// <summary>并行测速（各拉 64KB），最先吐出数据的源胜出；全部失败退回 GitHub 官方源。</summary>
+        public static string PickFastest(string[] urls)
+        {
+            Task<string>[] tasks = new Task<string>[urls.Length];
+            for (int i = 0; i < urls.Length; i++)
+            {
+                string url = urls[i];
+                tasks[i] = Task.Factory.StartNew(delegate
+                {
+                    try
+                    {
+                        HttpWebRequest q = (HttpWebRequest)WebRequest.Create(url);
+                        q.UserAgent = "UWFtool-Updater";
+                        q.Timeout = 6000;
+                        q.ReadWriteTimeout = 6000;
+                        q.AddRange(0, 65535);
+                        using (HttpWebResponse resp = (HttpWebResponse)q.GetResponse())
+                        {
+                            if (resp.StatusCode != HttpStatusCode.OK && resp.StatusCode != HttpStatusCode.PartialContent) return null;
+                            using (Stream s = resp.GetResponseStream())
+                            {
+                                byte[] buf = new byte[4096];
+                                return s.Read(buf, 0, buf.Length) > 0 ? url : null;
+                            }
+                        }
+                    }
+                    catch { return null; }
+                });
+            }
+            int done = Task.WaitAny(tasks, 9000);
+            string winner = done >= 0 ? tasks[done].Result : null;
+            if (winner != null) return winner;
+            return urls[0];
+        }
+
+        /// <summary>整包下载：got/total 汇报进度；total 未知时为 -1。返回是否完整下完（取消/异常返回 false）。</summary>
+        public static bool Download(string url, string file, Action<long, long> progress)
+        {
+            try
+            {
+                HttpWebRequest q = (HttpWebRequest)WebRequest.Create(url);
+                q.UserAgent = "UWFtool-Updater";
+                q.Timeout = 20000;
+                q.ReadWriteTimeout = 30000;
+                using (HttpWebResponse resp = (HttpWebResponse)q.GetResponse())
+                {
+                    long total = resp.ContentLength;
+                    using (Stream src = resp.GetResponseStream())
+                    using (FileStream dst = new FileStream(file, FileMode.Create, FileAccess.Write))
+                    {
+                        byte[] buf = new byte[65536];
+                        long got = 0;
+                        int n;
+                        while ((n = src.Read(buf, 0, buf.Length)) > 0)
+                        {
+                            dst.Write(buf, 0, n);
+                            got += n;
+                            if (progress != null) progress(got, total);
+                        }
+                    }
+                }
+                return true;
+            }
+            catch { return false; }
+        }
+
+        // ---------------------------------------------------------------- 更新编排（UI）
+
+        /// <summary>启动时后台检查：有新版本 → 红点 + 提醒（可现在更新 / 稍后更新）。</summary>
+        public static void StartupCheck(WShell shell)
+        {
+            Task.Factory.StartNew(delegate
+            {
+                Release rel = CheckLatest();
+                if (rel == null) return;
+                System.Threading.SynchronizationContext ui = System.Threading.SynchronizationContext.Current;
+                Action show = delegate { CheckAndPrompt(shell, rel, true); };
+                if (ui != null) ui.Post(delegate { try { show(); } catch { } }, null);
+                else shell.Dispatcher.BeginInvoke(show, null);
+            });
+        }
+
+        /// <summary>点版本号按钮：有新版弹确认（现在更新 / 稍后更新），没新版提示已是最新。</summary>
+        public static void CheckAndPrompt(WShell shell, bool startup)
+        {
+            Release rel = CheckLatest();
+            if (rel == null)
+            {
+                if (!startup)
+                    Wui.Message(shell, "检查更新", "没能查询到最新版本（网络不可达或被拦截）。\r\n\r\n可稍后再试，或到 GitHub / Gitee 项目主页手动下载。");
+                return;
+            }
+            CheckAndPrompt(shell, rel, startup);
+        }
+
+        private static void CheckAndPrompt(WShell shell, Release rel, bool startup)
+        {
+            string cur = WShell.ShortVersion;
+            bool newer = CompareVersion(rel.Ver, cur) > 0;
+            if (!newer)
+            {
+                shell.ShowUpdateDot(false);
+                if (!startup)
+                    Wui.Message(shell, "检查更新", "当前已是最新版本 v" + cur + "。");
+                return;
+            }
+            shell.ShowUpdateDot(true);
+            // 点过“稍后”的版本：启动时不再弹窗，红点保留（点版本号还能进这里手动更新）
+            if (startup && rel.Ver == shell.Settings.SkipUpdate) return;
+
+            StringBuilder msg = new StringBuilder();
+            msg.AppendLine("发现新版本 v" + rel.Ver + "（当前 v" + cur + "）。");
+            if (rel.Notes.Length > 0)
+            {
+                msg.AppendLine();
+                msg.AppendLine("更新内容：");
+                msg.AppendLine(rel.Notes);
+            }
+            msg.AppendLine();
+            msg.Append("点「确定」现在更新（软件内完成，下载后自动替换并重启）；点「取消」稍后更新。");
+            if (Wui.Confirm(shell, "软件更新", msg.ToString()))
+            {
+                shell.Settings.SkipUpdate = "";
+                SettingsStore.Save(shell.Settings);
+                UpdateNow(shell, rel);
+            }
+            else
+            {
+                shell.Settings.SkipUpdate = rel.Ver;
+                SettingsStore.Save(shell.Settings);
+            }
+        }
+
+        /// <summary>下载 + 解压 + 替换重启的完整流程，带进度窗口。</summary>
+        public static void UpdateNow(WShell shell, Release rel)
+        {
+            Window w = new Window();
+            w.Title = "软件更新";
+            w.Width = 460;
+            w.WindowStartupLocation = WindowStartupLocation.CenterOwner;
+            w.WindowStyle = WindowStyle.None;
+            w.AllowsTransparency = false;
+            w.ResizeMode = ResizeMode.NoResize;
+            Grid body = new Grid();
+            body.Margin = new Thickness(28);
+            body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+            TextBlock title = Wui.Text("正在更新到 v" + rel.Ver, Wui.SizeH2, true, Wui.KText);
+            title.Margin = new Thickness(0, 0, 0, 12);
+            body.Children.Add(title);
+
+            ProgressBar bar = new ProgressBar();
+            bar.Style = (Style)Application.Current.Resources["Progress"];
+            bar.Height = 8;
+            bar.Minimum = 0;
+            bar.Maximum = 100;
+            bar.Value = 0;
+            Grid.SetRow(bar, 1);
+            body.Children.Add(bar);
+
+            TextBlock status = Wui.Text("准备下载…", Wui.SizeCap, false, Wui.KTextMut);
+            status.Margin = new Thickness(0, 10, 0, 16);
+            Grid.SetRow(status, 2);
+            body.Children.Add(status);
+
+            WinButton cancel = Wui.Button("取消");
+            cancel.Padding = new Thickness(14, 6, 14, 7);
+            cancel.HorizontalAlignment = HorizontalAlignment.Right;
+            Grid.SetRow(cancel, 3);
+            body.Children.Add(cancel);
+            w.Content = body;
+            Wui.ApplyChrome(w, 0);
+
+            string dir = Path.Combine(Path.GetTempPath(), "UWFToolUpdate");
+            string zipPath = Path.Combine(dir, "UWFtool-v" + rel.Ver + ".zip");
+            bool[] cancelled = new bool[1];
+            cancel.Click += delegate { cancelled[0] = true; w.Close(); };
+
+            w.Owner = shell;
+            shell.ShowUpdateDot(true);
+            w.Show();
+
+            System.Threading.SynchronizationContext ui = System.Threading.SynchronizationContext.Current;
+            Task.Factory.StartNew(delegate
+            {
+                try
+                {
+                    Directory.CreateDirectory(dir);
+                    string[] urls = Candidates(rel);
+                    Post(ui, w, delegate { status.Text = "正在测试下载源速度…"; });
+                    string best = PickFastest(urls);
+                    if (cancelled[0]) return;
+                    Post(ui, w, delegate { status.Text = "下载中…"; });
+                    bool ok = Download(best, zipPath, delegate(long got, long total)
+                    {
+                        if (cancelled[0]) throw new OperationCanceledException();
+                        long t = total > 0 ? total : 720000;
+                        int pct = (int)Math.Min(100, got * 100 / Math.Max(1, t));
+                        Post(ui, w, delegate
+                        {
+                            bar.Value = pct;
+                            status.Text = "下载中 " + pct + "%（" + (got / 1024) + " KB / " +
+                                          (total > 0 ? (total / 1024) + " KB" : "未知大小") + "）";
+                        });
+                    });
+                    if (!ok) throw new Exception("下载失败：所有下载源都不可用。");
+                    Post(ui, w, delegate { status.Text = "正在解压校验…"; bar.Value = 100; });
+                    string extract = Path.Combine(dir, "v" + rel.Ver);
+                    if (Directory.Exists(extract)) Directory.Delete(extract, true);
+                    ZipFile.ExtractToDirectory(zipPath, extract);
+                    if (!File.Exists(Path.Combine(extract, "UWFtool.exe")))
+                        throw new Exception("更新包内容不对（缺 UWFtool.exe），已放弃更新。");
+
+                    // 写替换脚本：等本进程退出 → 整包覆盖 → 重启新版
+                    string curExe = System.Reflection.Assembly.GetExecutingAssembly().Location;
+                    string exeDir = Path.GetDirectoryName(curExe);
+                    string bat = Path.Combine(dir, "apply.bat");
+                    StringBuilder sb = new StringBuilder();
+                    sb.AppendLine("@echo off");
+                    sb.AppendLine(":wait");
+                    sb.AppendLine("tasklist /FI \"IMAGENAME eq UWFtool.exe\" 2>nul | find /I \"UWFtool.exe\" >nul");
+                    sb.AppendLine("if not errorlevel 1 (ping -n 2 127.0.0.1 >nul & goto wait)");
+                    sb.AppendLine("xcopy /y /q /e \"" + extract + "\\*\" \"" + exeDir + "\\\" >nul");
+                    sb.AppendLine("start \"\" \"" + Path.Combine(exeDir, "UWFtool.exe") + "\"");
+                    sb.AppendLine("rd /s /q \"" + extract + "\"");
+                    sb.AppendLine("del /q \"%~f0\"");
+                    File.WriteAllText(bat, sb.ToString(), Encoding.Default);
+
+                    bool[] go = new bool[1];
+                    string readyMsg = "v" + rel.Ver + " 已下载完成。\r\n\r\n点「确定」立即重启并完成更新；程序会自动替换文件并重新打开。";
+                    if (ui != null)
+                    {
+                        ui.Post(delegate
+                        {
+                            try { w.Close(); go[0] = Wui.Confirm(shell, "更新就绪", readyMsg); }
+                            catch { }
+                        }, null);
+                    }
+                    else
+                    {
+                        go[0] = Wui.Confirm(shell, "更新就绪", readyMsg);
+                    }
+                    // 等用户确认（最多 5 分钟），没确认就留在临时目录，下次点版本号再装
+                    for (int i = 0; i < 3000 && !go[0] && !cancelled[0]; i++)
+                        System.Threading.Thread.Sleep(100);
+                    if (!go[0]) return;
+                    Process.Start(new ProcessStartInfo("cmd.exe", "/c \"" + bat + "\"")
+                    {
+                        CreateNoWindow = true,
+                        UseShellExecute = false
+                    });
+                    shell.Dispatcher.BeginInvoke(new Action(delegate { shell.Close(); }), null);
+                }
+                catch (Exception ex)
+                {
+                    Post(ui, w, delegate
+                    {
+                        w.Close();
+                        Wui.Message(shell, "更新失败", "更新没能完成：" + ex.Message + "\r\n\r\n可以稍后再试，或到项目主页手动下载更新包。");
+                    });
+                }
+            });
+        }
+
+        private static void Post(System.Threading.SynchronizationContext ui, Window w, Action a)
+        {
+            if (ui == null) return;
+            ui.Post(delegate
+            {
+                try { a(); }
+                catch { }
+            }, null);
+        }
+    }
+}

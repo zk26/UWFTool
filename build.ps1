@@ -5,6 +5,7 @@
 #   powershell -ExecutionPolicy Bypass -File .\build.ps1 -Version 4.2.0   显式指定版本号（不自动 +1）
 param(
     [switch]$Package,
+    [switch]$Installer,
     [string]$Version
 )
 
@@ -64,7 +65,10 @@ $cscArgs = @(
     ('/r:' + (Resolve-GacDll 'WindowsBase')),
     ('/r:' + (Resolve-GacDll 'PresentationCore')),
     ('/r:' + (Resolve-GacDll 'PresentationFramework')),
-    ('/r:' + (Resolve-GacDll 'System.Xaml'))
+    ('/r:' + (Resolve-GacDll 'System.Xaml')),
+    # 应用内更新：Updater 用 ZipFile 解压更新包
+    ('/r:' + (Resolve-GacDll 'System.IO.Compression')),
+    ('/r:' + (Resolve-GacDll 'System.IO.Compression.FileSystem'))
 ) + $files
 
 $icon = Join-Path $root 'assets\app.ico'
@@ -171,4 +175,81 @@ if ($Package) {
     Compress-Archive -Path (Join-Path $pkg '*') -DestinationPath $zip -Force
     Write-Host ('package: ' + $pkg)
     Write-Host ('zip    : ' + $zip)
+}
+
+# ---------------------------------------------------------------- 安装包（Inno Setup）
+if ($Installer) {
+    $ver = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($out).FileVersion -replace '\.0$', ''
+
+    # 找 Inno Setup 编译器：优先用 D:\ibuild 里已经备好的，其次本机安装版
+    $iscc = @(
+        'D:\ibuild\inno-setup\InnoSetup6\ISCC.exe',
+        "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
+        "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+    ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+    if (-not $iscc) {
+        Write-Host 'Inno Setup not found, installing via winget...'
+        & winget install --id JRSoftware.InnoSetup -e --silent --accept-source-agreements --accept-package-agreements 2>&1 | Out-Host
+        $iscc = @(
+            "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
+            "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+        ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+    }
+    if (-not $iscc) { throw 'Inno Setup 6 没有装好：请手动安装后重跑（或检查 winget 是否可用）。' }
+
+    # 生成 .iss（固定 AppId：升级安装共享同一卸载记录；安装时静默信任发布者证书）
+    $iss = @"
+#define MyAppName "UWF 教师控制台"
+#define MyAppVersion "$ver"
+
+[Setup]
+AppId={{7C1A2E9D-4F6B-4E52-9A18-3F5D2B8C9A01}
+AppName={#MyAppName}
+AppVerName={#MyAppName} v{#MyAppVersion}
+DefaultDirName={autopf}\UWFTool
+DefaultGroupName={#MyAppName}
+AppVersion={#MyAppVersion}
+AppPublisher=XiaoKe
+OutputDir=dist
+OutputBaseFilename=UWFtool-Setup-v{#MyAppVersion}
+Compression=lzma2
+SolidCompression=yes
+PrivilegesRequired=admin
+SetupIconFile=assets\app.ico
+UninstallDisplayIcon={app}\UWFtool.exe
+Uninstallable=yes
+
+[Files]
+Source: "dist\UWFtool.exe"; DestDir: "{app}"
+Source: "dist\UWFtool.cer"; DestDir: "{app}"
+Source: "README.md"; DestDir: "{app}"; Flags: skipifsourcedoesntexist
+Source: "快速上手.txt"; DestDir: "{app}"; Flags: skipifsourcedoesntexist
+Source: "tools\trust-publisher.cmd"; DestDir: "{app}"; DestName: "信任发布者.cmd"
+Source: "tools\trust-publisher.ps1"; DestDir: "{app}"
+
+[Icons]
+Name: "{group}\{#MyAppName}"; Filename: "{app}\UWFtool.exe"
+Name: "{group}\卸载 {#MyAppName}"; Filename: "{uninstallexe}"
+Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\UWFtool.exe"
+
+[Run]
+; 静默信任发布者证书：让 UAC 显示发布者「小可」
+Filename: "certutil"; Parameters: "-user -addstore TrustedPublisher ""{app}\UWFtool.cer"""; Flags: runhidden
+Filename: "certutil"; Parameters: "-user -addstore Root ""{app}\UWFtool.cer"""; Flags: runhidden
+Filename: "{app}\UWFtool.exe"; Description: "启动 {#MyAppName}"; Flags: nowait postinstall skipifsilent
+
+[UninstallDelete]
+Type: files; Name: "{app}\UWFtool.cer"
+"@
+    $issPath = Join-Path $root 'installer.iss'
+    [System.IO.File]::WriteAllText($issPath, $iss, (New-Object System.Text.UTF8Encoding($true)))
+    & $iscc $issPath
+    if ($LASTEXITCODE -ne 0) { throw "Inno Setup 编译失败，退出码 $LASTEXITCODE" }
+    # Setup.exe 也要签名：否则安装它的 UAC 弹窗显示“未知发布者”
+    $setupExe = Join-Path $dist ('UWFtool-Setup-v' + $ver + '.exe')
+    if (Test-Path $setupExe) {
+        $sigSetup = Set-AuthenticodeSignature -FilePath $setupExe -Certificate $cert -HashAlgorithm SHA256
+        Write-Host ('setup sign  : ' + $sigSetup.Status)
+    }
+    Write-Host ('installer: ' + $setupExe)
 }

@@ -211,6 +211,59 @@ namespace UwfTeacher
                 ListBoxItem lbi = ItemsControl.ContainerFromElement(_rowsList, e.OriginalSource as DependencyObject) as ListBoxItem;
                 if (lbi != null) lbi.IsSelected = true;
             };
+            // 左键拖拽框选：相交的行直接勾上（机房总览的“选中”就是行首复选框）
+            RubberSelect.Attach(_rowsList,
+                delegate { },
+                delegate(object item)
+                {
+                    FrameworkElement fe = item as FrameworkElement;
+                    FleetRow r = RowOfElement(fe);
+                    if (r != null && r.Chk.IsChecked != true)
+                    {
+                        r.Chk.IsChecked = true;
+                        UpdateSelectionCount();
+                    }
+                });
+            // 右键菜单：单机操作 + 勾选机器的批量操作
+            _rowsList.ContextMenuOpening += delegate(object s, ContextMenuEventArgs e)
+            {
+                FleetRow under = RowAtMouse();
+                ContextMenu menu = new ContextMenu();
+                if (under != null)
+                {
+                    Machine m = under.M;
+                    if (under.Chk.IsChecked == true)
+                        menu.Items.Add(MenuItemOf("取消勾选这台", delegate { under.Chk.IsChecked = false; UpdateSelectionCount(); }));
+                    else
+                        menu.Items.Add(MenuItemOf("勾选这台（也可框选批量勾）", delegate { under.Chk.IsChecked = true; UpdateSelectionCount(); }));
+                    menu.Items.Add(MenuItemOf("复制地址", delegate
+                    {
+                        try { Clipboard.SetText(m.Name); Log.Info("已复制地址：" + m.Name); }
+                        catch { }
+                    }));
+                    menu.Items.Add(MenuItemOf("打开目录（C$）", delegate { OpenMachineFolder(m); }));
+                    menu.Items.Add(new Separator());
+                }
+                menu.Items.Add(MenuItemOf("暂停还原（勾选的机器）", delegate { StartAction("disable", "暂停还原"); }));
+                menu.Items.Add(MenuItemOf("恢复还原（勾选的机器）", delegate { StartAction("enable", "恢复还原"); }));
+                menu.Items.Add(MenuItemOf("重启（勾选的机器）", delegate { StartAction("restart", "重启"); }));
+                menu.Items.Add(MenuItemOf("关机（勾选的机器）", delegate { StartAction("shutdown", "关机"); }));
+                menu.Items.Add(new Separator());
+                menu.Items.Add(MenuItemOf("全选（当前显示）", delegate
+                {
+                    foreach (FleetRow r in _rowsByMachine.Values)
+                        if (r.Item.Visibility == Visibility.Visible) r.Chk.IsChecked = true;
+                    UpdateSelectionCount();
+                }));
+                menu.Items.Add(MenuItemOf("全不选", delegate
+                {
+                    foreach (FleetRow r in _rowsByMachine.Values) r.Chk.IsChecked = false;
+                    UpdateSelectionCount();
+                }));
+                menu.Items.Add(new Separator());
+                menu.Items.Add(MenuItemOf("打开机器清单", delegate { SelectPage(1); }));
+                _rowsList.ContextMenu = menu;
+            };
             tableHost.Children.Add(_rowsList);
 
             // 空态提示：先组装好 layered 再一次性挂到卡片上，
@@ -1472,6 +1525,35 @@ namespace UwfTeacher
             return Math.Max(1, (int)span.TotalDays) + " 天前";
         }
 
+        /// <summary>行元素 → FleetRow（框选回调里按元素找行）。</summary>
+        private FleetRow RowOfElement(FrameworkElement fe)
+        {
+            if (fe == null) return null;
+            foreach (FleetRow r in _rowsByMachine.Values)
+            {
+                if (ReferenceEquals(r.Item, fe)) return r;
+            }
+            return null;
+        }
+
+        /// <summary>鼠标正下方的那一行（右键菜单用）。</summary>
+        private FleetRow RowAtMouse()
+        {
+            Point p = Mouse.GetPosition(_rowsList);
+            foreach (FleetRow r in _rowsByMachine.Values)
+            {
+                FrameworkElement fe = r.Item;
+                if (fe == null || fe.Visibility != Visibility.Visible) continue;
+                try
+                {
+                    Point pos = fe.TransformToVisual(_rowsList).Transform(new Point());
+                    if (new Rect(pos, fe.RenderSize).Contains(p)) return r;
+                }
+                catch { }
+            }
+            return null;
+        }
+
         private void ShowRawSelected()
         {
             Machine m = SelectedMachine();
@@ -1481,6 +1563,9 @@ namespace UwfTeacher
             else if (m.State.Raw.Length > 0) text = m.State.Raw;
             else text = "本次读取走 " + m.State.TransportText + " 通道，没有保留原始文本。\r\n\r\n" +
                         (m.State.Ok ? "状态读取成功。" : m.State.Error);
+            // 附上 uwfmgr 文本复核的原始输出：状态误报时要看目标机 uwfmgr 到底吐了什么
+            if (m.State != null && m.State.TextRaw.Length > 0)
+                text += "\r\n\r\n──── uwfmgr 文本复核 ────\r\n" + m.State.TextRaw;
             ShowTextDialog(m.Name + " · 原始输出", text);
         }
 

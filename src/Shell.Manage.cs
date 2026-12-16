@@ -87,10 +87,32 @@ namespace UwfTeacher
             fileDel.Click += delegate
             {
                 if (_fileList.SelectedItem == null) return;
-                ListBoxItem it = (ListBoxItem)_fileList.SelectedItem;
-                string path = (string)it.Content;
-                if (!Confirm("删除排除", "从排除列表移除：\r\n" + path + "\r\n\r\n移除后该位置会重新受还原保护（重启后生效）。")) return;
-                RunAction(delegate { return Uwf.RemoveFileExclusion(path); }, "已移除，重启后生效。");
+                List<string> paths = new List<string>();
+                foreach (object o in _fileList.SelectedItems)
+                {
+                    ListBoxItem it = o as ListBoxItem;
+                    if (it != null) paths.Add((string)it.Content);
+                }
+                if (paths.Count == 0) return;
+                if (!Confirm("删除排除", "从排除列表移除 " + paths.Count + " 项：\r\n" +
+                    string.Join("\r\n", paths.ToArray()) +
+                    "\r\n\r\n移除后该位置会重新受还原保护（重启后生效）。")) return;
+                StringBuilder fails = new StringBuilder();
+                RunMasked(delegate
+                {
+                    foreach (string path in paths)
+                    {
+                        UwfResult r = Uwf.RemoveFileExclusion(path);
+                        if (!r.Ok) fails.AppendLine("• " + path + " → " + Wui.Short(r.All, 160));
+                    }
+                });
+                Log.Info("已删除 " + paths.Count + " 条文件排除。");
+                ReloadState(false);
+                if (fails.Length > 0)
+                {
+                    Log.Error("删除文件排除部分失败：" + fails);
+                    Wui.Message(this, "部分失败", "部分排除项没有移除成功：\r\n\r\n" + fails);
+                }
             };
             fBtns.Children.Add(fileClear);
             fBtns.Children.Add(fileDel);
@@ -103,6 +125,44 @@ namespace UwfTeacher
             _fileList.ItemContainerStyle = (Style)Application.Current.Resources["LbItem"];
             _fileList.HorizontalContentAlignment = HorizontalAlignment.Stretch;
             _fileList.SetResourceReference(Panel.BackgroundProperty, Wui.KCardSub);
+            _fileList.SelectionMode = SelectionMode.Extended;
+            // 框选 + 右键删除（与机器清单一致的交互习惯）
+            RubberSelect.Attach(_fileList,
+                delegate { _fileList.SelectedItems.Clear(); },
+                delegate(object item)
+                {
+                    if (!_fileList.SelectedItems.Contains(item)) _fileList.SelectedItems.Add(item);
+                });
+            _fileList.ContextMenuOpening += delegate(object s, ContextMenuEventArgs e)
+            {
+                ContextMenu menu = new ContextMenu();
+                if (_fileList.SelectedItems.Count > 0)
+                {
+                    List<string> paths = new List<string>();
+                    foreach (object o in _fileList.SelectedItems)
+                    {
+                        ListBoxItem it = o as ListBoxItem;
+                        if (it != null) paths.Add((string)it.Content);
+                    }
+                    menu.Items.Add(MenuItemOf("删除所选（" + paths.Count + " 项）", delegate
+                    {
+                        if (!Confirm("删除排除", "从排除列表移除 " + paths.Count + " 项（重启后生效）？")) return;
+                        StringBuilder fails = new StringBuilder();
+                        RunMasked(delegate
+                        {
+                            foreach (string path in paths)
+                            {
+                                UwfResult r = Uwf.RemoveFileExclusion(path);
+                                if (!r.Ok) fails.AppendLine("• " + path + " → " + Wui.Short(r.All, 160));
+                            }
+                        });
+                        Log.Info("右键删除 " + paths.Count + " 条文件排除。");
+                        ReloadState(false);
+                        if (fails.Length > 0) Wui.Message(this, "部分失败", "部分排除项没有移除成功：\r\n\r\n" + fails);
+                    }));
+                }
+                _fileList.ContextMenu = menu;
+            };
             fBody.Children.Add(_fileList);
 
             Grid fInputRow = new Grid();
@@ -167,10 +227,30 @@ namespace UwfTeacher
             regDel.Click += delegate
             {
                 if (_regList.SelectedItem == null) return;
-                ListBoxItem it = (ListBoxItem)_regList.SelectedItem;
-                string key = (string)it.Content;
-                if (!Confirm("删除注册表排除", "移除：" + key)) return;
-                RunAction(delegate { return Uwf.RemoveRegExclusion(key); }, "已移除，重启后生效。");
+                List<string> keys = new List<string>();
+                foreach (object o in _regList.SelectedItems)
+                {
+                    ListBoxItem it = o as ListBoxItem;
+                    if (it != null) keys.Add((string)it.Content);
+                }
+                if (keys.Count == 0) return;
+                if (!Confirm("删除注册表排除", "移除 " + keys.Count + " 项（重启后生效）：\r\n" + string.Join("\r\n", keys.ToArray()))) return;
+                StringBuilder fails = new StringBuilder();
+                RunMasked(delegate
+                {
+                    foreach (string key in keys)
+                    {
+                        UwfResult r = Uwf.RemoveRegExclusion(key);
+                        if (!r.Ok) fails.AppendLine("• " + key + " → " + Wui.Short(r.All, 160));
+                    }
+                });
+                Log.Info("已删除 " + keys.Count + " 条注册表排除。");
+                ReloadState(false);
+                if (fails.Length > 0)
+                {
+                    Log.Error("删除注册表排除部分失败：" + fails);
+                    Wui.Message(this, "部分失败", "部分排除项没有移除成功：\r\n\r\n" + fails);
+                }
             };
             rBtns.Children.Add(regClear);
             rBtns.Children.Add(regDel);
@@ -183,6 +263,43 @@ namespace UwfTeacher
             _regList.ItemContainerStyle = (Style)Application.Current.Resources["LbItem"];
             _regList.HorizontalContentAlignment = HorizontalAlignment.Stretch;
             _regList.SetResourceReference(Panel.BackgroundProperty, Wui.KCardSub);
+            _regList.SelectionMode = SelectionMode.Extended;
+            RubberSelect.Attach(_regList,
+                delegate { _regList.SelectedItems.Clear(); },
+                delegate(object item)
+                {
+                    if (!_regList.SelectedItems.Contains(item)) _regList.SelectedItems.Add(item);
+                });
+            _regList.ContextMenuOpening += delegate(object s, ContextMenuEventArgs e)
+            {
+                ContextMenu menu = new ContextMenu();
+                if (_regList.SelectedItems.Count > 0)
+                {
+                    List<string> keys = new List<string>();
+                    foreach (object o in _regList.SelectedItems)
+                    {
+                        ListBoxItem it = o as ListBoxItem;
+                        if (it != null) keys.Add((string)it.Content);
+                    }
+                    menu.Items.Add(MenuItemOf("删除所选（" + keys.Count + " 项）", delegate
+                    {
+                        if (!Confirm("删除注册表排除", "移除 " + keys.Count + " 项（重启后生效）？")) return;
+                        StringBuilder fails = new StringBuilder();
+                        RunMasked(delegate
+                        {
+                            foreach (string key in keys)
+                            {
+                                UwfResult r = Uwf.RemoveRegExclusion(key);
+                                if (!r.Ok) fails.AppendLine("• " + key + " → " + Wui.Short(r.All, 160));
+                            }
+                        });
+                        Log.Info("右键删除 " + keys.Count + " 条注册表排除。");
+                        ReloadState(false);
+                        if (fails.Length > 0) Wui.Message(this, "部分失败", "部分排除项没有移除成功：\r\n\r\n" + fails);
+                    }));
+                }
+                _regList.ContextMenu = menu;
+            };
             rBody.Children.Add(_regList);
 
             Grid rInputRow = new Grid();

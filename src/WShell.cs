@@ -62,8 +62,8 @@ namespace UwfTeacher
         private TextBlock _pageSub;
         private TextBlock _machineLabel;
         private Ellipse _onlineDot;
-        private TextBlock _btnRefreshText;
-        private WinButton _btnRefresh;
+        private Ellipse _verDot;
+        private WinButton _btnVer;
         private WinButton _btnTheme;
         private Grid _topBar;
 
@@ -96,6 +96,15 @@ namespace UwfTeacher
                 Version v = typeof(WShell).Assembly.GetName().Version;
                 return v.Build > 0 ? (v.Major + "." + v.Minor + "." + v.Build) : (v.Major + "." + v.Minor);
             }
+        }
+
+        /// <summary>给 Updater 用：跳过的更新版本要写回设置。</summary>
+        public AppSettings Settings { get { return _settings; } }
+
+        /// <summary>版本号按钮上的更新红点。</summary>
+        public void ShowUpdateDot(bool show)
+        {
+            if (_verDot != null) _verDot.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         }
 
         public WShell()
@@ -157,6 +166,8 @@ namespace UwfTeacher
                 if (SuppressStartupRefresh) return;
                 if (_fleet.Count > 0) RefreshFleet(false);
                 else ReloadState(false);
+                // 启动后台检查新版本：有更新 → 版本号红点 + 提醒（现在更新 / 稍后更新）
+                Updater.StartupCheck(this);
             };
             PreviewKeyDown += delegate(object s, KeyEventArgs e)
             {
@@ -476,21 +487,29 @@ namespace UwfTeacher
             };
             top.Children.Add(_btnTheme);
 
-            // 刷新（幽灵样式：无边框，与主题/关闭按钮成一组轻量图标按钮）
-            _btnRefresh = Wui.GhostButton("");
-            _btnRefresh.SetValue(Grid.ColumnProperty, 4);
-            _btnRefresh.Padding = new Thickness(10, 5, 12, 6);
-            _btnRefresh.VerticalAlignment = VerticalAlignment.Center;
-            _btnRefresh.Margin = new Thickness(0, 0, Wui.Space.Sm, 0);
-            _btnRefreshText = Wui.Text("刷新全部  F5", Wui.SizeCap, false, Wui.KText);
-            _btnRefresh.Content = _btnRefreshText;
-            _btnRefresh.Click += delegate
-            {
-                if (_pages[2].Visibility == Visibility.Visible) { RunMasterCheck(); return; }
-                if (_pages[0].Visibility == Visibility.Visible || _pages[1].Visibility == Visibility.Visible) RefreshFleet(false);
-                else ReloadState(true);
-            };
-            top.Children.Add(_btnRefresh);
+            // 版本号按钮：点击检查更新；有新版本时右上角显示红点
+            // （页内刷新由各页自己的“刷新状态”按钮和 F5 负责，右上不再放第二个刷新入口）
+            _btnVer = Wui.GhostButton("");
+            _btnVer.SetValue(Grid.ColumnProperty, 4);
+            _btnVer.Padding = new Thickness(10, 5, 12, 6);
+            _btnVer.VerticalAlignment = VerticalAlignment.Center;
+            _btnVer.Margin = new Thickness(0, 0, Wui.Space.Sm, 0);
+            Grid verHost = new Grid();
+            TextBlock verText = Wui.Text("v" + ShortVersion, Wui.SizeCap, false, Wui.KText);
+            verText.VerticalAlignment = VerticalAlignment.Center;
+            verHost.Children.Add(verText);
+            _verDot = new Ellipse();
+            _verDot.Width = 7;
+            _verDot.Height = 7;
+            _verDot.HorizontalAlignment = HorizontalAlignment.Right;
+            _verDot.VerticalAlignment = VerticalAlignment.Top;
+            _verDot.Margin = new Thickness(0, -2, -6, 0);
+            _verDot.SetResourceReference(Shape.FillProperty, Wui.KRed);
+            _verDot.Visibility = Visibility.Collapsed;
+            verHost.Children.Add(_verDot);
+            _btnVer.Content = verHost;
+            _btnVer.Click += delegate { Updater.CheckAndPrompt(this, false); };
+            top.Children.Add(_btnVer);
 
             // 最小化（无文字图形：一条横线）
             WinButton minBtn = Wui.GhostButton("");
@@ -583,8 +602,6 @@ namespace UwfTeacher
             }
             _pageTitle.Text = _pageNames[index];
             _pageSub.Text = _pageHints[index];
-            bool fleetPage = index == 0 || index == 1;
-            _btnRefreshText.Text = index == 2 ? "重新检测  F5" : (fleetPage ? "刷新全部  F5" : "刷新本机  F5");
 
             if (index >= 3 && index <= 6 && !_localLoaded && !SuppressStartupRefresh)
             {

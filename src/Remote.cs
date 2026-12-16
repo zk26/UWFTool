@@ -44,6 +44,9 @@ namespace UwfTeacher
         /// <summary>状态被按运行时事实（缓存占用）修正过时的说明文字。</summary>
         public string StateFix = "";
 
+        /// <summary>uwfmgr 文本复核的原始输出（诊断用，随“原始输出”一起展示）。</summary>
+        public string TextRaw = "";
+
         public int Used = -1, Free = -1, Max = -1, Warn = -1, Crit = -1, Type = -1;
 
         public List<VolumeState> Volumes = new List<VolumeState>();
@@ -393,8 +396,9 @@ namespace UwfTeacher
                     // 文本就是管理员在机器上敲 uwfmgr get-config 看到的真相。
                     // 注意：文本复核要起 PowerShell + 每个盘跑一次 uwfmgr，是最慢的一步，
                     // 只在“当前/下次真的不一致（排队）”或“实例自相矛盾”时才做。
-                    // “过滤器开着却没有卷受保护”不再靠文本复核，改由下面缓存占用的事实判定处理。
-                    if (wmi.UwfPresent && (wmi.SourceConflict || (!wmi.FilterCurrent && wmi.FilterNext)))
+                    // 过滤器和卷任意一侧出现排队都算可疑：卷的状态也经常被 WMI 读成陈旧值，
+                    // 只看过滤器会让“重启后卷仍显示未保护”的误报漏网（过滤器读对了就整步跳过）。
+                    if (wmi.UwfPresent && (wmi.SourceConflict || wmi.HasQueuedVolume || (!wmi.FilterCurrent && wmi.FilterNext)))
                     {
                         VerifyFromText(t, wmi, timeoutMs);
                     }
@@ -425,7 +429,7 @@ namespace UwfTeacher
             RemoteState smb = QuerySmb(t, timeoutMs);
             if (smb.Ok)
             {
-                if (smb.UwfPresent && (smb.SourceConflict || (!smb.FilterCurrent && smb.FilterNext)))
+                if (smb.UwfPresent && (smb.SourceConflict || smb.HasQueuedVolume || (!smb.FilterCurrent && smb.FilterNext)))
                 {
                     VerifyFromText(t, smb, timeoutMs);
                 }
@@ -858,6 +862,9 @@ namespace UwfTeacher
             ps.AppendLine("  if ($di.DriveType -ne 'Fixed') { continue }");
             ps.AppendLine("  $lt = $di.Name.Substring(0,2)");
             ps.AppendLine("  $t = (& uwfmgr.exe volume get-config $lt 2>&1)");
+            // 部分系统版本只认 "C:\" 形式的卷参数，"C:" 会拿不到输出（本地兜底有先例）：
+            // 第一遍没读出保护状态就用 C:\ 重试，否则卷状态复核整步落空，WMI 陈旧值原样保留。
+            ps.AppendLine("  if (-not (($t -join ' ') -match '保护|状态|Protect|State')) { $t = (& uwfmgr.exe volume get-config ($lt + '\\') 2>&1) }");
             ps.AppendLine("  foreach ($l in @($t)) { if ($l) { 'VCFGL=' + $lt + '|' + $l } }");
             ps.AppendLine("}");
             return ps.ToString();
@@ -881,10 +888,14 @@ namespace UwfTeacher
             // 限得太死（<10s）会在慢机器上整步失败、保留 WMI 陈旧值——误报“待重启”。
             // 只对可疑机器执行这一步，20 秒的预算换得准是划算的。
             UwfResult r = Exec(t, EncodedPowerShell(BuildTextStateScript()), Math.Min(timeoutMs, 20000));
+            // 无论成败都留档：原始输出随“原始输出”对话框展示，复核失败时能看到 uwfmgr 到底吐了什么
+            st.TextRaw = r.All.Length > 6000 ? r.All.Substring(0, 6000) + "\r\n…（已截断）" : r.All;
             if (!r.Ok || r.All.Length == 0)
             {
                 if (st.StateFix.Length == 0)
-                    st.StateFix = "uwfmgr 文本复核失败/超时，当前显示的是 WMI 读数（部分版本的 WMI 会把“启用”读成旧的关闭状态）";
+                    st.StateFix = r.TimedOut
+                        ? "uwfmgr 文本复核超时（>20 秒），当前显示的是 WMI 读数（部分版本的 WMI 会把“启用”读成旧的关闭状态）"
+                        : "uwfmgr 文本复核失败（退出码 " + r.ExitCode + "），当前显示的是 WMI 读数（部分版本的 WMI 会把“启用”读成旧的关闭状态）";
                 return;
             }
 
@@ -945,10 +956,19 @@ namespace UwfTeacher
                     v.ProtectedCurrent = next.Value;
                     v.SawCurrentSession = true;
                 }
+                if (!cur.HasValue && !next.HasValue)
+                {
+                    // 读到了卷的输出却解析不出状态：多半是输出格式/语言和解析器预期不符，
+                    // 把原文带出来（原始输出里可见），别让复核悄悄落空。
+                    if (st.StateFix.Length == 0)
+                        st.StateFix = "复核读到了 " + kv.Key + " 的 uwfmgr 输出，但没能解析出保护状态（原文见「原始输出」末尾的复核段）。";
+                }
             }
+            if (vcfg.Count == 0 && st.StateFix.Length == 0)
+                st.StateFix = "复核完成但没有读到任何卷的 uwfmgr 输出（卷命令失败或脚本超时），当前显示的是 WMI 读数。";
 
             if (corrected && st.StateFix.Length == 0)
-                st.StateFix = "WMI 读到的过滤器状态是陈旧值，已按目标机 uwfmgr 实际输出修正。";
+                st.StateFix = "WMI 读到的保护状态是陈旧值，已按目标机 uwfmgr 实际输出修正。";
         }
 
         public static string BuildStateScript()

@@ -14,6 +14,8 @@ namespace UwfTeacher
     public partial class WShell
     {
         private ListView _invList;
+        private GridView _invView;
+        private TextBlock _invEmpty;
         private TextBox _invUser;
         private PasswordBox _invPass;
         private TextBlock _invPassSaved;
@@ -155,14 +157,38 @@ namespace UwfTeacher
             page.Children.Add(credCard);
 
             // ---- 清单卡
-            StackPanel body;
-            Border listCard = Wui.Card("机器清单", out body, Wui.KAccent);
+            // 不用 Wui.Card（内部是 StackPanel，会把列表撑成无限高裁掉底部），
+            // 这里手动搭 Grid 卡片：标题行自适应，列表占满剩余高度、自身出滚动条。
+            Border listCard = new Border();
             listCard.SetValue(Grid.RowProperty, 2);
+            listCard.CornerRadius = new CornerRadius(Wui.Radius.Card);
+            listCard.BorderThickness = new Thickness(1);
+            listCard.SetResourceReference(Border.BackgroundProperty, Wui.KCard);
+            listCard.SetResourceReference(Border.BorderBrushProperty, Wui.KBorder);
+            listCard.Padding = new Thickness(Wui.Space.Xl, Wui.Space.Lg + 2, Wui.Space.Xl, Wui.Space.Lg + 2);
+
+            StackPanel head = new StackPanel();
+            head.Orientation = Orientation.Horizontal;
+            head.Margin = new Thickness(0, 0, 0, Wui.Space.Md + 2);
+            System.Windows.Shapes.Ellipse dot = new System.Windows.Shapes.Ellipse();
+            dot.Width = 8;
+            dot.Height = 8;
+            dot.Margin = new Thickness(0, 0, 8, 0);
+            dot.VerticalAlignment = VerticalAlignment.Center;
+            dot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, Wui.KAccent);
+            head.Children.Add(dot);
+            TextBlock cardTitle = Wui.Text("机器清单", Wui.SizeH2, true, Wui.KText);
+            cardTitle.VerticalAlignment = VerticalAlignment.Center;
+            head.Children.Add(cardTitle);
 
             // ListView + GridView：列宽能拖动调整，悬浮有整行详情
             _invList = new ListView();
             GridView view = new GridView();
-            view.Columns.Add(InvCol("名称 / 地址", 190, delegate(TextBlock t, Machine m) { t.Text = m.DisplayName; }));
+            view.Columns.Add(InvCol("名称 / 地址", 190, delegate(TextBlock t, Machine m)
+            {
+                t.Text = m.DisplayName;
+                t.FontWeight = FontWeights.SemiBold;
+            }));
             view.Columns.Add(InvCol("分组", 120, delegate(TextBlock t, Machine m) { t.Text = m.Group; }));
             view.Columns.Add(InvCol("备注", 420, delegate(TextBlock t, Machine m)
             {
@@ -173,17 +199,84 @@ namespace UwfTeacher
             view.ColumnHeaderContainerStyle = (Style)Application.Current.Resources["GridHead"];
             _invList.ItemContainerStyle = (Style)Application.Current.Resources["LvRow"];
             _invList.BorderThickness = new Thickness(0);
-            _invList.SetResourceReference(Panel.BackgroundProperty, Wui.KCardSub);
+            _invList.SetResourceReference(Panel.BackgroundProperty, Wui.KCard);
             // Extended：Ctrl 点选 / Shift 区间选，删除所选、批量改分组备注才能一次操作多台
             _invList.SelectionMode = SelectionMode.Extended;
             _invList.MouseDoubleClick += delegate
             {
                 if (_invList.SelectedItems.Count >= 1) EditSelectedMachine();
             };
-            body.Children.Add(_invList);
+            // 左键拖拽框选多选（Ctrl / Shift 仍走原生多选；双击让位给编辑）
+            RubberSelect.Attach(_invList,
+                delegate { _invList.SelectedItems.Clear(); },
+                delegate(object item)
+                {
+                    if (!_invList.SelectedItems.Contains(item)) _invList.SelectedItems.Add(item);
+                });
+            // 右键菜单：选中有编辑/体检/复制/删除；空白处给添加入口
+            _invList.ContextMenuOpening += delegate(object s, ContextMenuEventArgs e)
+            {
+                List<Machine> sel = SelectedInventoryMachines();
+                ContextMenu menu = new ContextMenu();
+                if (sel.Count > 0)
+                {
+                    menu.Items.Add(MenuItemOf("编辑所选（" + sel.Count + " 台）…", delegate { EditSelectedMachine(); }));
+                    menu.Items.Add(MenuItemOf("复制地址", delegate
+                    {
+                        List<string> addrs = new List<string>();
+                        foreach (Machine m in sel) addrs.Add(m.Name);
+                        try { Clipboard.SetText(string.Join("\r\n", addrs.ToArray())); Log.Info("已复制 " + addrs.Count + " 个地址。"); }
+                        catch { }
+                    }));
+                    menu.Items.Add(MenuItemOf("连接体检（所选）", delegate { DiagnoseMachines(sel); }));
+                    menu.Items.Add(new Separator());
+                    menu.Items.Add(MenuItemOf("删除所选", delegate { DeleteSelectedMachines(); }));
+                    menu.Items.Add(new Separator());
+                }
+                menu.Items.Add(MenuItemOf("手动添加…", delegate { AddMachines(); }));
+                menu.Items.Add(MenuItemOf("按编号添加…", delegate { AddMachineRange(); }));
+                menu.Items.Add(MenuItemOf("从文件导入…", delegate { ImportMachines(); }));
+                menu.Items.Add(MenuItemOf("扫描网段…", delegate { ScanSubnet(); }));
+                _invList.ContextMenu = menu;
+            };
+            // 备注列自动吃掉剩余宽度：GridView 不支持 * 列宽，用 SizeChanged 手动补齐，
+            // 消掉行右侧灰白割裂的空白；老师拖过列宽后以拖动的为准
+            _invView = view;
+            _invList.SizeChanged += delegate { AutofillLastColumn(); };
+
+            // 空清单占位提示
+            _invEmpty = Wui.Text("清单还是空的：点上方「手动添加 / 按编号添加 / 从文件导入 / 扫描网段」开始配置学生机。",
+                Wui.SizeCap, false, Wui.KTextMut2);
+            _invEmpty.HorizontalAlignment = HorizontalAlignment.Center;
+            _invEmpty.VerticalAlignment = VerticalAlignment.Center;
+
+            Grid listHost = new Grid();
+            listHost.Children.Add(_invList);
+            listHost.Children.Add(_invEmpty);
+
+            Grid cardRoot = new Grid();
+            cardRoot.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            cardRoot.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            head.SetValue(Grid.RowProperty, 0);
+            listHost.SetValue(Grid.RowProperty, 1);
+            cardRoot.Children.Add(head);
+            cardRoot.Children.Add(listHost);
+            listCard.Child = cardRoot;
             page.Children.Add(listCard);
 
             return page;
+        }
+
+        /// <summary>把最后一列（备注）宽度补成容器剩余宽度，行底色就不会在列尾提前断掉。</summary>
+        private void AutofillLastColumn()
+        {
+            if (_invList == null || _invView == null || _invList.ActualWidth <= 0) return;
+            double others = 0;
+            for (int i = 0; i < _invView.Columns.Count - 1; i++) others += _invView.Columns[i].Width;
+            double w = _invList.ActualWidth - others - 24; // 留出纵向滚动条与边距余量
+            if (w < 240) w = 240;
+            int last = _invView.Columns.Count - 1;
+            if (Math.Abs(_invView.Columns[last].Width - w) > 0.5) _invView.Columns[last].Width = w;
         }
 
         /// <summary>清单列：单元内容在容器加载时按 Machine 填写，悬浮 tooltip 带整行详情。</summary>
@@ -245,6 +338,8 @@ namespace UwfTeacher
             _invList.Items.Clear();
             foreach (Machine m in _fleet) _invList.Items.Add(m);
             _invCount.Text = "已配置 " + _fleet.Count + " 台";
+            if (_invEmpty != null) _invEmpty.Visibility = _fleet.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+            AutofillLastColumn();
             // 只在输入框为空时回填：切页刷新不能把老师刚输入、还没点“保存账号设置”的账号冲掉
             if ((_invUser.Text ?? "").Trim().Length == 0) _invUser.Text = _settings.User;
             _invParallel.Text = Math.Max(1, Math.Min(32, _settings.Parallel)).ToString();
