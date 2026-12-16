@@ -373,6 +373,7 @@ namespace UwfTeacher
             if (ContainsWord(value, "受保护") || ContainsWord(value, "已保护") ||
                 ContainsWord(value, "已启用") || ContainsWord(value, "已开启") ||
                 ContainsWord(value, "启用") || ContainsWord(value, "开启") ||
+                ContainsWord(value, "保护") ||   // 裸“保护”：部分版本的卷状态值就写这两个字（“卷状态: 保护”）
                 ContainsWord(value, "Protected") || ContainsWord(value, "Enabled") ||
                 RegexWord(value, "ON") || RegexWord(value, "TRUE") || value.Trim() == "是")
                 return true;
@@ -496,6 +497,7 @@ namespace UwfTeacher
                                ContainsWord(line, "Volume state") ||
                                ContainsWord(line, "Protection") ||
                                ContainsWord(line, "Protected") ||
+                               ContainsWord(line, "状态") ||   // 裸“状态”：“状态: 保护”这类简写
                                (ContainsWord(line, "保护") && line.IndexOfAny(new char[] { ':', '：' }) >= 0);
                 if (!isState) continue;
                 bool? val = ParseStateValue(line);

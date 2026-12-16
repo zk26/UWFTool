@@ -72,7 +72,7 @@ namespace UwfTeacher
             base.OnClosed(e);
         }
 
-        public WInstallWizard(List<Machine> machines, AppSettings settings, Func<Machine, RemoteTarget> targetFactory)
+        public WInstallWizard(List<Machine> machines, AppSettings settings, Func<Machine, RemoteTarget> targetFactory, bool preselectAll)
         {
             _candidates = new List<Machine>(machines);
             _settings = settings;
@@ -143,7 +143,7 @@ namespace UwfTeacher
             foreach (Machine m in _candidates)
             {
                 CheckBox chk = Wui.Check("");
-                chk.IsChecked = true;
+                chk.IsChecked = preselectAll;   // 主窗勾了机器才默认全选，否则让用户自己挑
                 chk.Checked += delegate { UpdateMachineCount(); };
                 chk.Unchecked += delegate { UpdateMachineCount(); };
                 _checks[m] = chk;
@@ -319,6 +319,7 @@ namespace UwfTeacher
             _installRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             _installRow.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             _installRow.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            _installRow.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
             TextBlock l = Wui.Text("安装包", Wui.SizeBody, false, Wui.KText);
             l.VerticalAlignment = VerticalAlignment.Center;
@@ -393,16 +394,14 @@ namespace UwfTeacher
 
             TextBlock eal = Wui.Text("附加参数（可选）", Wui.SizeCap, false, Wui.KTextMut);
             eal.VerticalAlignment = VerticalAlignment.Center;
-            eal.Margin = new Thickness(Wui.Space.Xxl, Wui.Space.Sm, Wui.Space.Sm, 0);
-            Grid.SetRow(eal, 1);
-            Grid.SetColumn(eal, 2);
-            Grid.SetColumnSpan(eal, 2);
+            eal.Margin = new Thickness(0, Wui.Space.Sm, Wui.Space.Sm, 0);
+            Grid.SetRow(eal, 2);
             _installRow.Children.Add(eal);
             _extraArgs = Wui.Input();
-            _extraArgs.Width = 150;
+            _extraArgs.Width = 240;
             _extraArgs.Margin = new Thickness(0, Wui.Space.Sm, 0, 0);
-            Grid.SetRow(_extraArgs, 1);
-            Grid.SetColumn(_extraArgs, 4);
+            Grid.SetRow(_extraArgs, 2);
+            Grid.SetColumn(_extraArgs, 1);
             _installRow.Children.Add(_extraArgs);
             host.Children.Add(_installRow);
 

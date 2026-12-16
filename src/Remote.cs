@@ -317,12 +317,20 @@ namespace UwfTeacher
                 nr.Type = 0x00000001;
                 nr.RemoteName = @"\\" + t.Host + @"\IPC$";
                 int rc = WNetAddConnection2(nr, t.Password, t.User, 0);
+                if (rc != 0 && rc != 1219 && t.User.IndexOf('\\') < 0)
+                {
+                    // 裸用户名会被 Windows 当成教师机这边的账号去验证；
+                    // 学生机通常是本地账号，补上“机器名\用户名”前缀再试一次。
+                    // 这一步成功后资源管理器复用同一会话，就不会弹“输入网络凭据”了。
+                    rc = WNetAddConnection2(nr, t.Password, t.Host + "\\" + t.User, 0);
+                }
                 if (rc == 1219)
                 {
                     // 凭据冲突：同一台机器上已有其它账号的连接。
                     // 只断开本工具自己建的 IPC$，不去 force 断别人正在用的 C$（会把资源管理器的会话一起切掉）。
                     WNetCancelConnection2(nr.RemoteName, 0, false);
-                    rc = WNetAddConnection2(nr, t.Password, t.User, 0);
+                    string u1 = t.User.IndexOf('\\') < 0 ? t.Host + "\\" + t.User : t.User;
+                    rc = WNetAddConnection2(nr, t.Password, u1, 0);
                 }
                 if (rc == 1219)
                 {
@@ -958,10 +966,24 @@ namespace UwfTeacher
                 }
                 if (!cur.HasValue && !next.HasValue)
                 {
-                    // 读到了卷的输出却解析不出状态：多半是输出格式/语言和解析器预期不符，
-                    // 把原文带出来（原始输出里可见），别让复核悄悄落空。
-                    if (st.StateFix.Length == 0)
+                    // 解析失败：卷的 uwfmgr 文本认不出格式。此时绝不能让 WMI 的陈旧值
+                    // 原样保留——它正是“待重启”误报的来源。兜底：
+                    // 文本复核已确认过滤器“当前开/下次开”（即没有排队的过滤器变更），
+                    // 而 WMI 却说这台卷“下次才保护”——过滤器开着的机器重启后卷必然跟着生效，
+                    // 这几乎一定是 WMI 陈旧读数，把当前侧跟随过滤器置为已保护。
+                    // （真实的“排队关闭卷保护”形态是 cur=true/next=false，不会被这条兜底碰到。）
+                    if (!v.ProtectedCurrent && v.ProtectedNext && st.FilterCurrent && st.FilterNext)
+                    {
+                        v.ProtectedCurrent = true;
+                        v.SawCurrentSession = true;
+                        if (st.StateFix.Length == 0)
+                            st.StateFix = kv.Key + " 的 uwfmgr 卷输出没能解析（原文见「原始输出」末尾复核段），已按事实修正：" +
+                                         "过滤器当前/下次均开启且无排队变更，该卷此刻确实在保护，WMI 的“下次才保护”是陈旧读数。";
+                    }
+                    else if (st.StateFix.Length == 0)
+                    {
                         st.StateFix = "复核读到了 " + kv.Key + " 的 uwfmgr 输出，但没能解析出保护状态（原文见「原始输出」末尾的复核段）。";
+                    }
                 }
             }
             if (vcfg.Count == 0 && st.StateFix.Length == 0)

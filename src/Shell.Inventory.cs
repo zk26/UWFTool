@@ -17,7 +17,7 @@ namespace UwfTeacher
         private GridView _invView;
         private TextBlock _invEmpty;
         private TextBox _invUser;
-        private PasswordBox _invPass;
+        private TextBox _invPass;
         private TextBlock _invPassSaved;
         private TextBox _invParallel;
         private TextBlock _invCount;
@@ -107,11 +107,11 @@ namespace UwfTeacher
             TextBlock pl = Wui.Text("密码", Wui.SizeCap, false, Wui.KTextMut);
             pl.VerticalAlignment = VerticalAlignment.Center;
             credRow.Children.Add(pl);
-            // PasswordBox 打码显示：界面截图 / 演示时不会把密码带出去
-            _invPass = Wui.PwdInput();
+            // 密码明文显示（用户要求）：只存在本机、DPAPI 加密，界面上直接可见方便核对
+            _invPass = Wui.Input();
             _invPass.Width = 140;
             _invPass.Margin = new Thickness(Wui.Space.Sm, 0, Wui.Space.Lg, 0);
-            ToolTipService.SetToolTip(_invPass, "出于安全不回显已保存的密码；留空 = 保持现有密码不变");
+            ToolTipService.SetToolTip(_invPass, "明文显示已保存的密码；只保存在本机（DPAPI 加密），不会上传");
             credRow.Children.Add(_invPass);
             _invPassSaved = Wui.Text("", Wui.SizeTiny, false, Wui.KTextMut2);
             _invPassSaved.VerticalAlignment = VerticalAlignment.Center;
@@ -132,9 +132,8 @@ namespace UwfTeacher
             save.Click += delegate
             {
                 _settings.User = (_invUser.Text ?? "").Trim();
-                // 密码不回显：输入框为空 = 保持已保存的密码不变
-                string pwd = _invPass.Password ?? "";
-                if (pwd.Length > 0) _settings.Password = pwd;
+                // 明文显示：输入框里是什么就存什么
+                _settings.Password = _invPass.Text ?? "";
                 int parallel;
                 if (!int.TryParse(_invParallel.Text.Trim(), out parallel)) parallel = 12;
                 _settings.Parallel = Math.Max(1, Math.Min(32, parallel));
@@ -145,7 +144,6 @@ namespace UwfTeacher
                     return;
                 }
                 Log.Info("已保存连接账号（密码用当前用户密钥加密保存在本机）。");
-                _invPass.Clear();
                 UpdatePassSaved();
                 Wui.Message(this, "完成", "已保存。\r\n\r\n密码使用 Windows 的 DPAPI 加密，只有当前 Windows 账号能解密，不会出现在日志和配置文件之外。");
             };
@@ -346,11 +344,12 @@ namespace UwfTeacher
             UpdatePassSaved();
         }
 
-        /// <summary>密码不回显，只用文字提示“已保存”，避免明文出现在界面上。</summary>
+        /// <summary>密码明文回显到输入框（用户要求）：只回填空框，不冲掉正在编辑的内容。</summary>
         private void UpdatePassSaved()
         {
             if (_invPassSaved == null) return;
             _invPassSaved.Text = _settings.Password.Length > 0 ? "已保存" : "未设置";
+            if (_invPass != null && (_invPass.Text ?? "").Length == 0) _invPass.Text = _settings.Password;
         }
 
         /// <summary>

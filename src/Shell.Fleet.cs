@@ -1795,19 +1795,25 @@ namespace UwfTeacher
             }
         }
 
-        // 远程安装向导（WPF 版）：全量传入清单 + 设置 + 目标工厂
+        // 远程安装向导（WPF 版）：勾选了机器就只带勾选的进向导；一台没勾才带全量（且默认不预选）
         private void OpenInstallWizard()
         {
-            WInstallWizard dlg = new WInstallWizard(_fleet, _settings, TargetFor);
+            List<Machine> targets = CheckedMachines();
+            bool pre = targets.Count > 0;
+            if (!pre) targets = _fleet;
+            WInstallWizard dlg = new WInstallWizard(targets, _settings, TargetFor, pre);
             Wui.Center(dlg, this);
             dlg.ShowDialog();
             RefreshFleet(false);
         }
 
-        // 远程卸载向导（WPF 版）
+        // 远程卸载向导（WPF 版）：与安装向导同样的勾选规则
         private void OpenUninstallWizard()
         {
-            WUninstallWizard dlg = new WUninstallWizard(_fleet, _settings, TargetFor);
+            List<Machine> targets = CheckedMachines();
+            bool pre = targets.Count > 0;
+            if (!pre) targets = _fleet;
+            WUninstallWizard dlg = new WUninstallWizard(targets, _settings, TargetFor, pre);
             Wui.Center(dlg, this);
             dlg.ShowDialog();
             RefreshFleet(false);

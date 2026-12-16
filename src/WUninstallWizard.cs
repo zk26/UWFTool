@@ -90,7 +90,7 @@ namespace UwfTeacher
             return _targetFactory(m);
         }
 
-        public WUninstallWizard(List<Machine> machines, AppSettings settings, Func<Machine, RemoteTarget> targetFactory)
+        public WUninstallWizard(List<Machine> machines, AppSettings settings, Func<Machine, RemoteTarget> targetFactory, bool preselectAll)
         {
             _candidates = new List<Machine>(machines);
             _settings = settings;
@@ -155,7 +155,7 @@ namespace UwfTeacher
             foreach (Machine m in _candidates)
             {
                 CheckBox chk = Wui.Check("");
-                chk.IsChecked = true;
+                chk.IsChecked = preselectAll;   // 主窗勾了机器才默认全选，否则让用户自己挑
                 chk.Checked += delegate { UpdateMachineCount(); RefreshStepState(); };
                 chk.Unchecked += delegate { UpdateMachineCount(); RefreshStepState(); };
                 _checks[m] = chk;

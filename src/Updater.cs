@@ -298,13 +298,14 @@ namespace UwfTeacher
         {
             Window w = new Window();
             w.Title = "软件更新";
-            w.Width = 460;
+            w.Width = 380;
+            w.SizeToContent = SizeToContent.Height;
             w.WindowStartupLocation = WindowStartupLocation.CenterOwner;
             w.WindowStyle = WindowStyle.None;
             w.AllowsTransparency = false;
             w.ResizeMode = ResizeMode.NoResize;
             Grid body = new Grid();
-            body.Margin = new Thickness(28);
+            body.Margin = new Thickness(22);
             body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
