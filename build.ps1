@@ -219,6 +219,10 @@ SetupIconFile=assets\app.ico
 UninstallDisplayIcon={app}\UWFtool.exe
 Uninstallable=yes
 
+[Languages]
+; 安装向导整体简中化（语言文件来自 D:\ibuild 备好的 InnoSetup6\Languages）
+Name: "chinesesimplified"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
+
 [Files]
 Source: "dist\UWFtool.exe"; DestDir: "{app}"
 Source: "dist\UWFtool.cer"; DestDir: "{app}"

@@ -71,13 +71,19 @@ namespace UwfTeacher
 
         private static Release CheckGithub()
         {
-            try { return ParseTag(HttpGet(GithubApi, 8000, delegate(HttpWebRequest q) { q.Accept = "application/vnd.github+json"; })); }
+            Action<HttpWebRequest> init = delegate(HttpWebRequest q) { q.Accept = "application/vnd.github+json"; };
+            try { return ParseTag(HttpGet(GithubApi, 8000, init, false)); }
+            catch { }
+            // 系统代理没开时第一轮会全挂：直连再试一次（国内直连 GitHub API 不稳，但值得一试）
+            try { return ParseTag(HttpGet(GithubApi, 8000, init, true)); }
             catch { return null; }
         }
 
         private static Release CheckGitee()
         {
-            try { return ParseTag(HttpGet(GiteeApi, 8000, null)); }
+            try { return ParseTag(HttpGet(GiteeApi, 8000, null, false)); }
+            catch { }
+            try { return ParseTag(HttpGet(GiteeApi, 8000, null, true)); }
             catch { return null; }
         }
 
@@ -102,18 +108,26 @@ namespace UwfTeacher
             return r;
         }
 
-        private static string HttpGet(string url, int timeoutMs, Action<HttpWebRequest> init)
+        /// <summary>direct=false 走系统代理，true 强制直连。系统代理没开的应用必须能落到直连。</summary>
+        private static string HttpGet(string url, int timeoutMs, Action<HttpWebRequest> init, bool direct)
         {
             HttpWebRequest q = (HttpWebRequest)WebRequest.Create(url);
             q.UserAgent = "UWFtool-Updater";
             q.Timeout = timeoutMs;
             q.ReadWriteTimeout = timeoutMs;
+            if (direct) q.Proxy = NoProxy();
             if (init != null) init(q);
             using (HttpWebResponse resp = (HttpWebResponse)q.GetResponse())
             using (StreamReader sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
             {
                 return sr.ReadToEnd();
             }
+        }
+
+        /// <summary>空代理 = 绕开系统代理直连（系统代理指向 127.0.0.1 但代理软件没开时用它兜底）。</summary>
+        private static WebProxy NoProxy()
+        {
+            return new WebProxy();
         }
 
         // ---------------------------------------------------------------- 多源测速下载
@@ -130,7 +144,16 @@ namespace UwfTeacher
         }
 
         /// <summary>并行测速（各拉 64KB），最先吐出数据的源胜出；全部失败退回 GitHub 官方源。</summary>
+        /// <summary>并行测速（各拉 64KB），最先吐出数据的源胜出：先走系统代理，全挂再直连一轮；都失败退回 GitHub 官方源。</summary>
         public static string PickFastest(string[] urls)
+        {
+            string w = PickFastestOnce(urls, false);
+            if (w != null) return w;
+            w = PickFastestOnce(urls, true);
+            return w != null ? w : urls[0];
+        }
+
+        private static string PickFastestOnce(string[] urls, bool direct)
         {
             Task<string>[] tasks = new Task<string>[urls.Length];
             for (int i = 0; i < urls.Length; i++)
@@ -144,6 +167,7 @@ namespace UwfTeacher
                         q.UserAgent = "UWFtool-Updater";
                         q.Timeout = 6000;
                         q.ReadWriteTimeout = 6000;
+                        if (direct) q.Proxy = NoProxy();
                         q.AddRange(0, 65535);
                         using (HttpWebResponse resp = (HttpWebResponse)q.GetResponse())
                         {
@@ -159,13 +183,17 @@ namespace UwfTeacher
                 });
             }
             int done = Task.WaitAny(tasks, 9000);
-            string winner = done >= 0 ? tasks[done].Result : null;
-            if (winner != null) return winner;
-            return urls[0];
+            return done >= 0 ? tasks[done].Result : null;
         }
 
-        /// <summary>整包下载：got/total 汇报进度；total 未知时为 -1。返回是否完整下完（取消/异常返回 false）。</summary>
+        /// <summary>整包下载：系统代理失败自动直连重试。返回是否完整下完（取消/异常返回 false）。</summary>
         public static bool Download(string url, string file, Action<long, long> progress)
+        {
+            if (DownloadOnce(url, file, progress, false)) return true;
+            return DownloadOnce(url, file, progress, true);
+        }
+
+        private static bool DownloadOnce(string url, string file, Action<long, long> progress, bool direct)
         {
             try
             {
@@ -173,6 +201,7 @@ namespace UwfTeacher
                 q.UserAgent = "UWFtool-Updater";
                 q.Timeout = 20000;
                 q.ReadWriteTimeout = 30000;
+                if (direct) q.Proxy = NoProxy();
                 using (HttpWebResponse resp = (HttpWebResponse)q.GetResponse())
                 {
                     long total = resp.ContentLength;
@@ -200,11 +229,13 @@ namespace UwfTeacher
         /// <summary>启动时后台检查：有新版本 → 红点 + 提醒（可现在更新 / 稍后更新）。</summary>
         public static void StartupCheck(WShell shell)
         {
+            // SynchronizationContext 只在 UI 线程上存在，必须在这里捕获，
+            // 到后台线程里取永远是 null（之前的写法就是踩了这个坑）
+            System.Threading.SynchronizationContext ui = System.Threading.SynchronizationContext.Current;
             Task.Factory.StartNew(delegate
             {
                 Release rel = CheckLatest();
                 if (rel == null) return;
-                System.Threading.SynchronizationContext ui = System.Threading.SynchronizationContext.Current;
                 Action show = delegate { CheckAndPrompt(shell, rel, true); };
                 if (ui != null) ui.Post(delegate { try { show(); } catch { } }, null);
                 else shell.Dispatcher.BeginInvoke(show, null);
