@@ -1179,15 +1179,20 @@ namespace UwfTeacher
                         int added = 0;
                         foreach (string item in result)
                         {
+                            // 扫描结果格式是“主机名|IP”：连接地址必须是 IP（远程操作直接连它），
+                            // 解析出的主机名放显示名；以前把主机名当地址、IP 塞备注，全弄反了
                             string[] parts = item.Split('|');
-                            string name = parts[0];
-                            if (_byName.ContainsKey(name)) continue;
+                            string host = parts.Length > 0 ? parts[0] : "";
+                            string ip = parts.Length > 1 ? parts[1] : parts[0];
+                            if (_byName.ContainsKey(ip)) continue;
+                            // 旧版本扫出来的机器地址是主机名：按主机名也查一遍，避免同一台重复入库
+                            if (!string.Equals(host, ip, StringComparison.OrdinalIgnoreCase) && _byName.ContainsKey(host)) continue;
                             Machine m = new Machine();
-                            m.Name = name;
+                            m.Name = ip;
+                            if (!string.Equals(host, ip, StringComparison.OrdinalIgnoreCase)) m.Alias = host;
                             m.Group = "扫描 " + pf + "x";
-                            if (parts.Length > 1 && !string.Equals(parts[0], parts[1], StringComparison.OrdinalIgnoreCase)) m.Note = parts[1];
                             _fleet.Add(m);
-                            _byName[name] = m;
+                            _byName[ip] = m;
                             added++;
                         }
                         Log.Info("扫描 " + pf + " 段，找到 " + result.Count + " 台，新增 " + added + " 台。");

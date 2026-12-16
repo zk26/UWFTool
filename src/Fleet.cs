@@ -245,6 +245,8 @@ namespace UwfTeacher
         /// <summary>最近一次成功部署/卸载的便携版完整目录（学生机上的路径）。
         /// 卸载向导直接预填，保证与安装向导用的是同一个目录，避免多台主机目录不一致。</summary>
         public string PortDir = "";
+        /// <summary>换壁纸页上次选择的图片路径，下次打开直接预填。</summary>
+        public string WallpaperPath = "";
     }
 
     public static class Paths

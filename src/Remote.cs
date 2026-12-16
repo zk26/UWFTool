@@ -1545,6 +1545,188 @@ namespace UwfTeacher
             return;
         }
 
+        // ---------------------------------------------------------------- 换壁纸
+
+        /// <summary>
+        /// 远程换桌面壁纸：图片推到 C:\Windows\Temp\UWFTeacher，再用计划任务（登录用户 Interactive 令牌）
+        /// 在用户会话里调 SystemParametersInfo 生效——WMI 直接创建的进程在 session 0，
+        /// 改不了已登录用户的桌面，必须借计划任务进用户会话（与远程安装同一套路）。
+        /// style: fill / fit / stretch / center / tile。
+        /// </summary>
+        public static UwfResult SetWallpaper(RemoteTarget t, string localImage, string style, int timeoutMs, Func<bool> cancelled)
+        {
+            UwfResult r = new UwfResult();
+            r.Command = "换壁纸 " + Path.GetFileName(localImage);
+
+            string id = Guid.NewGuid().ToString("N").Substring(0, 8);
+            string dir = @"C:\Windows\Temp\UWFTeacher";
+            string ext = (Path.GetExtension(localImage) ?? "").ToLowerInvariant();
+            if (ext.Length == 0 || ext.Length > 5) ext = ".jpg";
+            // 图片用固定文件名：换一次覆盖一次，不往目标机堆垃圾文件
+            //（壁纸注册表指向它，所以成功后保留图片，只清脚本）
+            string imgName = "uwf_wallpaper" + ext;
+            string innerName = "wall_" + id + ".ps1";          // 计划任务里跑：真正改壁纸（用户会话）
+            string outerPsName = "wall_" + id + ".outer.ps1";  // WMI 里跑：注册计划任务并等完成标记
+            string runName = "wall_" + id + ".cmd";
+            string doneName = "wall_" + id + ".done";
+            string logName = "wall_" + id + ".log";
+
+            string auth = ConnectShare(t);
+            if (auth.Length > 0) { r.StdErr = auth; r.ExitCode = -14; return r; }
+            try
+            {
+                string root = ShareRoot(t);
+                try { Directory.CreateDirectory(root); }
+                catch (Exception ex) { r.StdErr = "无法访问 \\\\" + t.Host + "\\C$（" + ex.Message + "）。"; r.ExitCode = -14; return r; }
+
+                // 1) 推图片
+                try
+                {
+                    CopyFileWithProgress(localImage, Path.Combine(root, imgName), null);
+                }
+                catch (Exception ex)
+                {
+                    r.StdErr = "分发壁纸文件失败：" + ex.Message;
+                    r.ExitCode = -15;
+                    return r;
+                }
+
+                // 2) 写脚本
+                string ws, tile;
+                switch (style)
+                {
+                    case "fit": ws = "6"; tile = "0"; break;
+                    case "stretch": ws = "2"; tile = "0"; break;
+                    case "tile": ws = "0"; tile = "1"; break;
+                    case "center": ws = "0"; tile = "0"; break;
+                    default: ws = "10"; tile = "0"; break; // fill（铺满、比例不变）
+                }
+
+                string inner =
+                    "$ErrorActionPreference='Stop'\r\n" +
+                    "$done='" + dir + "\\" + doneName + "'\r\n" +
+                    "$img='" + dir + "\\" + imgName + "'\r\n" +
+                    "try{\r\n" +
+                    "Set-ItemProperty -Path 'HKCU:\\Control Panel\\Desktop' -Name WallpaperStyle -Value '" + ws + "' -Type String\r\n" +
+                    "Set-ItemProperty -Path 'HKCU:\\Control Panel\\Desktop' -Name TileWallpaper -Value '" + tile + "' -Type String\r\n" +
+                    "$def=@\"\r\n" +
+                    "using System;\r\n" +
+                    "using System.Runtime.InteropServices;\r\n" +
+                    "public static class UwfWp {\r\n" +
+                    "  [DllImport(\"user32.dll\", CharSet=CharSet.Auto)]\r\n" +
+                    "  public static extern bool SystemParametersInfo(int a, int b, string c, int d);\r\n" +
+                    "}\r\n" +
+                    "\"@\r\n" +
+                    "Add-Type -TypeDefinition $def\r\n" +
+                    "[UwfWp]::SystemParametersInfo(20, 0, $img, 3) | Out-Null\r\n" +
+                    "Set-Content -Path $done -Value 'OK'\r\n" +
+                    "}catch{\r\n" +
+                    "Set-Content -Path $done -Value ('ERR: ' + $_.Exception.Message)\r\n" +
+                    "}\r\n" +
+                    "exit 0\r\n";
+
+                string outerPs =
+                    "$ErrorActionPreference='Continue'\r\n" +
+                    "$u=(Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue).UserName\r\n" +
+                    "if(-not $u){ Set-Content -Path '" + dir + "\\" + doneName + "' -Value 'ERR: 目标机当前没有用户登录桌面，壁纸只能设给已登录的桌面'; exit 3 }\r\n" +
+                    "$n='UWFt-wall_" + id + "'\r\n" +
+                    "$a=New-ScheduledTaskAction -Execute 'powershell.exe' -Argument '-NoProfile -ExecutionPolicy Bypass -File \"" + dir + "\\" + innerName + "\"'\r\n" +
+                    "$p=New-ScheduledTaskPrincipal -UserId $u -LogonType Interactive -RunLevel Highest\r\n" +
+                    "try{\r\n" +
+                    "Register-ScheduledTask -TaskName $n -Action $a -Principal $p -Force | Out-Null\r\n" +
+                    "Start-ScheduledTask -TaskName $n\r\n" +
+                    "$deadline=(Get-Date).AddSeconds(90)\r\n" +
+                    "while((Get-Date) -lt $deadline){ if(Test-Path '" + dir + "\\" + doneName + "'){ break }; Start-Sleep -Seconds 1 }\r\n" +
+                    "Unregister-ScheduledTask -TaskName $n -Confirm:$false -ErrorAction SilentlyContinue\r\n" +
+                    "}catch{ Set-Content -Path '" + dir + "\\" + doneName + "' -Value ('ERR: ' + $_.Exception.Message) }\r\n" +
+                    "'TASK-END'\r\n";
+
+                string outer =
+                    "@echo off\r\n" +
+                    "chcp 936 >nul 2>&1\r\n" +
+                    "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"" + dir + "\\" + outerPsName + "\" > \"" + dir + "\\" + logName + "\" 2>&1\r\n";
+
+                try
+                {
+                    File.WriteAllText(Path.Combine(root, innerName), inner, new UTF8Encoding(true));
+                    File.WriteAllText(Path.Combine(root, outerPsName), outerPs, new UTF8Encoding(true));
+                    File.WriteAllText(Path.Combine(root, runName), outer, ScriptEncoding());
+                }
+                catch (Exception ex)
+                {
+                    r.StdErr = "无法写入远程脚本：" + ex.Message;
+                    r.ExitCode = -15;
+                    return r;
+                }
+
+                // 3) 启动外层脚本（WMI，管理员上下文），由它把真正干活的脚本排进计划任务
+                string startErr;
+                StartRemoteProcess(t, "cmd.exe /c \"" + dir + "\\" + runName + "\"", out startErr);
+                if (startErr.Length > 0)
+                {
+                    r.StdErr = startErr;
+                    r.ExitCode = -12;
+                    CleanupWallpaper(root, id);
+                    return r;
+                }
+
+                // 4) 等 done 标记，读回结果
+                string doneFile = Path.Combine(root, doneName);
+                string logFile = Path.Combine(root, logName);
+                System.Diagnostics.Stopwatch sw = System.Diagnostics.Stopwatch.StartNew();
+                string doneVal = "";
+                while (sw.ElapsedMilliseconds < timeoutMs)
+                {
+                    if (cancelled != null && cancelled()) { r.StdErr = "已取消"; r.ExitCode = -1; return r; }
+                    if (File.Exists(doneFile))
+                    {
+                        try { doneVal = File.ReadAllText(doneFile).Trim(); } catch { }
+                        if (doneVal.Length > 0) break;
+                    }
+                    System.Threading.Thread.Sleep(500);
+                }
+
+                if (doneVal.Length == 0)
+                {
+                    string log = "";
+                    try { log = File.ReadAllText(logFile).Trim(); } catch { }
+                    r.StdErr = "等了 " + (timeoutMs / 1000) + " 秒没等到结果。" +
+                               (log.Length > 0 ? "日志：" + log : "目标机上的计划任务可能没跑起来（需要系统支持 PowerShell 计划任务命令）。");
+                    r.ExitCode = -13;
+                    return r;
+                }
+
+                if (doneVal == "OK")
+                {
+                    r.StdOut = "已设置";
+                    r.ExitCode = 0;
+                }
+                else
+                {
+                    r.StdErr = doneVal.StartsWith("ERR:") ? doneVal.Substring(4).Trim() : doneVal;
+                    r.ExitCode = -1;
+                }
+                return r;
+            }
+            finally
+            {
+                try { CleanupWallpaper(ShareRoot(t), id); } catch { }
+                DisconnectShare(t);
+            }
+        }
+
+        private static void CleanupWallpaper(string root, string id)
+        {
+            foreach (string f in new string[]
+            {
+                "wall_" + id + ".ps1", "wall_" + id + ".outer.ps1", "wall_" + id + ".cmd",
+                "wall_" + id + ".done", "wall_" + id + ".log"
+            })
+            {
+                try { File.Delete(Path.Combine(root, f)); } catch { }
+            }
+        }
+
         // ---------------------------------------------------------------- actions
 
         /// <summary>verb: enable / disable / restart / shutdown</summary>
