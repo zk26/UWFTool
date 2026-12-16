@@ -26,11 +26,16 @@ namespace UwfTeacher
 
         private const string GithubApi = "https://api.github.com/repos/zk26/UWFTool/releases/latest";
         private const string GiteeApi = "https://gitee.com/api/v5/repos/ikee002/UWFTool/releases/latest";
+        // 更新载体是安装包（Setup.exe）而不是 zip：下载完直接跑安装程序替换文件，
+        // 比过去“写 bat 等进程退出再 xcopy”可靠得多（那种方式经常等不到程序退出，更新卡住）。
         // 下载源优先级在点击下载时现场测速决定，这里是候选池：官方 GitHub → 两个加速代理 → Gitee 镜像
-        private const string GithubDownload = "https://github.com/zk26/UWFTool/releases/download/{0}/UWFtool-v{1}.zip";
-        private const string ProxyA = "https://ghfast.top/https://github.com/zk26/UWFTool/releases/download/{0}/UWFtool-v{1}.zip";
-        private const string ProxyB = "https://gh-proxy.com/https://github.com/zk26/UWFTool/releases/download/{0}/UWFtool-v{1}.zip";
-        private const string GiteeDownload = "https://gitee.com/ikee002/UWFTool/releases/download/{0}/UWFtool-v{1}.zip";
+        private const string GithubDownload = "https://github.com/zk26/UWFTool/releases/download/{0}/UWFtool-Setup-v{1}.exe";
+        private const string ProxyA = "https://ghfast.top/https://github.com/zk26/UWFTool/releases/download/{0}/UWFtool-Setup-v{1}.exe";
+        private const string ProxyB = "https://gh-proxy.com/https://github.com/zk26/UWFTool/releases/download/{0}/UWFtool-Setup-v{1}.exe";
+        private const string GiteeDownload = "https://gitee.com/ikee002/UWFTool/releases/download/{0}/UWFtool-Setup-v{1}.exe";
+
+        /// <summary>便携版更新时引导的下载页。</summary>
+        private const string UpdatePage = "https://github.com/zk26/UWFTool/releases/latest";
 
         static Updater()
         {
@@ -279,7 +284,7 @@ namespace UwfTeacher
                 msg.AppendLine(rel.Notes);
             }
             msg.AppendLine();
-            msg.Append("点「确定」现在更新（软件内完成，下载后自动替换并重启）；点「取消」稍后更新。");
+            msg.Append("点「确定」现在更新（自动下载安装包并安装，装完自动打开新版）；点「取消」稍后更新。");
             if (Wui.Confirm(shell, "软件更新", msg.ToString()))
             {
                 shell.Settings.SkipUpdate = "";
@@ -293,9 +298,36 @@ namespace UwfTeacher
             }
         }
 
-        /// <summary>下载 + 解压 + 替换重启的完整流程，带进度窗口。</summary>
+        /// <summary>是否由安装包装出来的（目录里有 Inno 生成的卸载程序）。便携版没有，不能自动更新。</summary>
+        private static bool IsInstalled()
+        {
+            try
+            {
+                string exe = System.Reflection.Assembly.GetExecutingAssembly().Location;
+                string dir = Path.GetDirectoryName(exe);
+                return !string.IsNullOrEmpty(dir) && File.Exists(Path.Combine(dir, "unins000.exe"));
+            }
+            catch { return false; }
+        }
+
+        /// <summary>下载安装包 → 直接启动安装程序（自动静默装 / 手动选安装位置），装完由安装包自己打开新版。</summary>
         public static void UpdateNow(WShell shell, Release rel)
         {
+            // 便携版没有卸载记录，自动覆盖自己的文件既不可靠也容易半残：引导去发布页下载新版压缩包
+            if (!IsInstalled())
+            {
+                Log.Info("便携版更新：引导到发布页手动下载 v" + rel.Ver);
+                if (Wui.Confirm(shell, "便携版更新",
+                    "当前是便携版（不是用安装包装的），不能自动替换程序文件。\r\n\r\n" +
+                    "点「确定」打开下载页面，下载新版压缩包解压覆盖即可。\r\n" +
+                    "想以后能一键自动更新，请改用安装包版本。"))
+                {
+                    try { Process.Start(UpdatePage); }
+                    catch (Exception ex) { Wui.Message(shell, "打不开浏览器", "请手动访问：" + UpdatePage + "\r\n\r\n" + ex.Message); }
+                }
+                return;
+            }
+
             Window w = new Window();
             w.Title = "软件更新";
             w.Width = 380;
@@ -338,7 +370,7 @@ namespace UwfTeacher
             Wui.ApplyChrome(w, 0);
 
             string dir = Path.Combine(Path.GetTempPath(), "UWFToolUpdate");
-            string zipPath = Path.Combine(dir, "UWFtool-v" + rel.Ver + ".zip");
+            string setupPath = Path.Combine(dir, "UWFtool-Setup-v" + rel.Ver + ".exe");
             bool[] cancelled = new bool[1];
             cancel.Click += delegate { cancelled[0] = true; w.Close(); };
 
@@ -356,11 +388,11 @@ namespace UwfTeacher
                     Post(ui, w, delegate { status.Text = "正在测试下载源速度…"; });
                     string best = PickFastest(urls);
                     if (cancelled[0]) return;
-                    Post(ui, w, delegate { status.Text = "下载中…"; });
-                    bool ok = Download(best, zipPath, delegate(long got, long total)
+                    Post(ui, w, delegate { status.Text = "正在下载安装包…"; });
+                    bool ok = Download(best, setupPath, delegate(long got, long total)
                     {
                         if (cancelled[0]) throw new OperationCanceledException();
-                        long t = total > 0 ? total : 720000;
+                        long t = total > 0 ? total : 2700000;
                         int pct = (int)Math.Min(100, got * 100 / Math.Max(1, t));
                         Post(ui, w, delegate
                         {
@@ -370,30 +402,19 @@ namespace UwfTeacher
                         });
                     });
                     if (!ok) throw new Exception("下载失败：所有下载源都不可用。");
-                    Post(ui, w, delegate { status.Text = "正在解压校验…"; bar.Value = 100; });
-                    string extract = Path.Combine(dir, "v" + rel.Ver);
-                    if (Directory.Exists(extract)) Directory.Delete(extract, true);
-                    ZipFile.ExtractToDirectory(zipPath, extract);
-                    if (!File.Exists(Path.Combine(extract, "UWFtool.exe")))
-                        throw new Exception("更新包内容不对（缺 UWFtool.exe），已放弃更新。");
 
-                    // 写替换脚本：等本进程退出 → 整包覆盖 → 重启新版
-                    string curExe = System.Reflection.Assembly.GetExecutingAssembly().Location;
-                    string exeDir = Path.GetDirectoryName(curExe);
-                    string bat = Path.Combine(dir, "apply.bat");
-                    StringBuilder sb = new StringBuilder();
-                    sb.AppendLine("@echo off");
-                    sb.AppendLine(":wait");
-                    sb.AppendLine("tasklist /FI \"IMAGENAME eq UWFtool.exe\" 2>nul | find /I \"UWFtool.exe\" >nul");
-                    sb.AppendLine("if not errorlevel 1 (ping -n 2 127.0.0.1 >nul & goto wait)");
-                    sb.AppendLine("xcopy /y /q /e \"" + extract + "\\*\" \"" + exeDir + "\\\" >nul");
-                    sb.AppendLine("start \"\" \"" + Path.Combine(exeDir, "UWFtool.exe") + "\"");
-                    sb.AppendLine("rd /s /q \"" + extract + "\"");
-                    sb.AppendLine("del /q \"%~f0\"");
-                    File.WriteAllText(bat, sb.ToString(), Encoding.Default);
+                    // 下载完整校验：截断的安装包双击会报“安装文件损坏”，不如提前拦下
+                    long len = 0;
+                    try { len = new FileInfo(setupPath).Length; } catch { }
+                    if (len < 512 * 1024)
+                        throw new Exception("安装包不完整（只有 " + (len / 1024) + " KB），请重试或到发布页手动下载。");
+
+                    Post(ui, w, delegate { status.Text = "下载完成，准备安装…"; bar.Value = 100; });
 
                     bool[] go = new bool[1];
-                    string readyMsg = "v" + rel.Ver + " 已下载完成。\r\n\r\n点「确定」立即重启并完成更新；程序会自动替换文件并重新打开。";
+                    string readyMsg = "v" + rel.Ver + " 安装包已下载完成。\r\n\r\n" +
+                                      "点「确定」立即自动安装（全程无需操作，装完自动打开新版）；\r\n" +
+                                      "点「取消」打开安装向导，可以自己选安装位置。";
                     if (ui != null)
                     {
                         ui.Post(delegate
@@ -406,15 +427,36 @@ namespace UwfTeacher
                     {
                         go[0] = Wui.Confirm(shell, "更新就绪", readyMsg);
                     }
-                    // 等用户确认（最多 5 分钟），没确认就留在临时目录，下次点版本号再装
+                    // 等用户确认（最多 5 分钟）；没确认就留在临时目录，下次点版本号还能重来
                     for (int i = 0; i < 3000 && !go[0] && !cancelled[0]; i++)
                         System.Threading.Thread.Sleep(100);
-                    if (!go[0]) return;
-                    Process.Start(new ProcessStartInfo("cmd.exe", "/c \"" + bat + "\"")
+                    if (cancelled[0]) return;
+
+                    // 确定 = 静默自动安装；取消 = 显示安装向导，用户可以自己选安装位置
+                    bool silent = go[0];
+
+                    try
                     {
-                        CreateNoWindow = true,
-                        UseShellExecute = false
-                    });
+                        ProcessStartInfo psi = new ProcessStartInfo(setupPath);
+                        psi.UseShellExecute = true;
+                        // Inno Setup：/SILENT 显示进度条但不需要交互；/CLOSEAPPLICATIONS 让安装程序
+                        // 自己关掉还占着文件的旧进程，避免“覆盖失败”。
+                        psi.Arguments = silent ? "/SILENT /NORESTART /CLOSEAPPLICATIONS" : "";
+                        Process.Start(psi);
+                        Log.Info("已启动更新安装程序：" + setupPath + (silent ? "（自动安装）" : "（手动安装）"));
+                    }
+                    catch (Exception ex)
+                    {
+                        Post(ui, w, delegate
+                        {
+                            w.Close();
+                            Wui.Message(shell, "更新失败",
+                                "安装程序没能启动：" + ex.Message + "\r\n\r\n可到发布页手动下载安装包：" + UpdatePage);
+                        });
+                        return;
+                    }
+
+                    // 安装程序接手后本进程退出，剩下的交给它替换文件并启动新版
                     shell.Dispatcher.BeginInvoke(new Action(delegate { shell.Close(); }), null);
                 }
                 catch (Exception ex)
@@ -422,7 +464,7 @@ namespace UwfTeacher
                     Post(ui, w, delegate
                     {
                         w.Close();
-                        Wui.Message(shell, "更新失败", "更新没能完成：" + ex.Message + "\r\n\r\n可以稍后再试，或到项目主页手动下载更新包。");
+                        Wui.Message(shell, "更新失败", "更新没能完成：" + ex.Message + "\r\n\r\n可以稍后再试，或到发布页手动下载安装包。");
                     });
                 }
             });

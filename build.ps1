@@ -218,6 +218,9 @@ PrivilegesRequired=admin
 SetupIconFile=assets\app.ico
 UninstallDisplayIcon={app}\UWFtool.exe
 Uninstallable=yes
+; 覆盖安装时用 Restart Manager 关掉还在运行的旧版，避免文件被占用导致替换失败
+CloseApplications=force
+RestartApplications=no
 
 [Languages]
 ; 安装向导整体简中化（语言文件来自 D:\ibuild 备好的 InnoSetup6\Languages）
@@ -240,7 +243,8 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\UWFtool.exe"
 ; 静默信任发布者证书：让 UAC 显示发布者「小可」
 Filename: "certutil"; Parameters: "-user -addstore TrustedPublisher ""{app}\UWFtool.cer"""; Flags: runhidden
 Filename: "certutil"; Parameters: "-user -addstore Root ""{app}\UWFtool.cer"""; Flags: runhidden
-Filename: "{app}\UWFtool.exe"; Description: "启动 {#MyAppName}"; Flags: nowait postinstall skipifsilent
+; 不能加 skipifsilent：自动更新走 /SILENT 静默安装，加了就装完不启动，用户以为更新失败
+Filename: "{app}\UWFtool.exe"; Description: "启动 {#MyAppName}"; Flags: nowait postinstall
 
 [UninstallDelete]
 Type: files; Name: "{app}\UWFtool.cer"
