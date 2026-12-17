@@ -186,7 +186,8 @@ namespace UwfTeacher
             Closing += delegate(object s, System.ComponentModel.CancelEventArgs e)
             {
                 // 批量任务进行中点 X：确认后立刻退出，后台收尾自己继续
-                if (_runner != null && _runner.Running)
+                bool flowRunning = FlowRunningOnPage(8) || FlowRunningOnPage(9) || FlowRunningOnPage(10) || FlowRunningOnPage(11);
+                if ((_runner != null && _runner.Running) || flowRunning)
                 {
                     if (!Wui.ConfirmDanger(this, "退出",
                         "还有批量任务在执行，确定退出吗？\r\n已经发到学生机的操作会在后台继续，不会因此中断。", "退出"))
@@ -608,10 +609,35 @@ namespace UwfTeacher
         }
 
         private Grid _pageHost;
+        private int _currentPage;
+
+        /// <summary>四个批量功能页（安装 / 卸载 / 壁纸 / 快捷）是否正在执行自动流程。</summary>
+        private bool FlowRunningOnPage(int page)
+        {
+            switch (page)
+            {
+                case 8: return _installFlow != null && _installFlow.IsRunning;
+                case 9: return _uninstallFlow != null && _uninstallFlow.IsRunning;
+                case 10: return _wpFlow != null && _wpFlow.IsRunning;
+                case 11: return _scFlow != null && _scFlow.IsRunning;
+                default: return false;
+            }
+        }
 
         public void SelectPage(int index)
         {
             if (index < 0 || index >= _pages.Length) return;
+            if (index != _currentPage && FlowRunningOnPage(_currentPage))
+            {
+                // 批量功能执行中点其他页：提醒但不禁——任务在后台不会中断，老师确认后可以离开
+                bool leave = Wui.ConfirmChoice(this, "批量任务正在执行",
+                    "「" + _pageNames[_currentPage] + "」页有批量任务正在执行。\r\n\r\n" +
+                    "离开页面不会中断任务，它会继续在后台执行并自动恢复还原；但离开后看不到实时进度和日志，" +
+                    "回到该页可以继续查看。\r\n\r\n要离开吗？",
+                    "离开", "留在本页");
+                if (!leave) return;
+            }
+            _currentPage = index;
             for (int i = 0; i < _pages.Length; i++)
             {
                 _pages[i].Visibility = i == index ? Visibility.Visible : Visibility.Collapsed;

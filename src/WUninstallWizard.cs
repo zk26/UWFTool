@@ -62,6 +62,9 @@ namespace UwfTeacher
         private Border _busyPill;
         private WinButton _startButton, _cancelButton;
 
+        /// <summary>自动流程（含等待重启 / 等在线间隙）是否正在执行：主窗用它拦截切页、关窗。</summary>
+        public bool IsRunning { get { return _flowRunning || (_runner != null && _runner.Running); } }
+
         /// <summary>执行中的输入卡（目标机器 / 卸载目标）：变灰禁止修改。</summary>
         private Border _inputCard1, _inputCard2;
 
@@ -569,7 +572,15 @@ namespace UwfTeacher
             if (step.Pill != null)
             {
                 TextBlock t = step.Pill.Tag as TextBlock;
-                if (t != null && !(step.Pill.Child is TextBlock)) step.Pill.Child = t;   // 撤掉旋转指示
+                // 撤掉旋转指示。t 可能还嵌在 SetStatusRunning 建的 StackPanel 里，
+                // 直接 Pill.Child = t 会抛“已是另一个元素的逻辑子元素”——异常发生在 FleetRunner.Finished
+                // 里会被静默吞掉，流程链从此卡死，必须先把 t 从旧容器摘出来。
+                if (t != null && !ReferenceEquals(step.Pill.Child, t))
+                {
+                    Panel host = t.Parent as Panel;
+                    if (host != null) host.Children.Remove(t);
+                    step.Pill.Child = t;
+                }
                 string pillText;
                 if (colorKey == Wui.KAccent) pillText = "执行中";
                 else if (colorKey == Wui.KGreen) pillText = "完成";
@@ -600,7 +611,10 @@ namespace UwfTeacher
                 TextBlock t = step.Pill.Tag as TextBlock;
                 if (t != null)
                 {
-                    // t 此刻还是 Pill 的直接子元素，必须先断开再挂进 HStack，否则报“已是另一个元素的逻辑子元素”
+                    // t 可能还嵌在上一轮旋转指示的 StackPanel 里，先摘出来再挂进新的指示条
+                    Panel host = t.Parent as Panel;
+                    if (host != null) host.Children.Remove(t);
+                    // 先断开 Pill 的直接子元素，否则报“已是另一个元素的逻辑子元素”
                     step.Pill.Child = null;
                     TextBlock sp = Wui.Spinner(Wui.SizeCap, Wui.KAccent);
                     sp.Margin = new Thickness(0, 0, 5, 0);

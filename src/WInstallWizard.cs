@@ -66,6 +66,9 @@ namespace UwfTeacher
         /// <summary>执行状态回调：页面用它禁用自己的输入区（如换壁纸页的壁纸来源卡）。</summary>
         public Action<bool> RunningChanged;
 
+        /// <summary>自动流程（含等待重启 / 等在线间隙）是否正在执行：主窗用它拦截切页、关窗。</summary>
+        public bool IsRunning { get { return _autoPhase >= 0 || (_runner != null && _runner.Running); } }
+
         /// <summary>壁纸模式：图片路径与适应方式由换壁纸页提供（页面里选一次，流程直接用）。</summary>
         private readonly bool _wallpaperMode;
         public Func<string> WallpaperPathProvider;
@@ -1145,7 +1148,15 @@ namespace UwfTeacher
         {
             if (step == null || step.Pill == null) return;
             TextBlock t = step.Pill.Tag as TextBlock;
-            if (t != null && !(step.Pill.Child is TextBlock)) step.Pill.Child = t;   // 撤掉旋转指示
+            // 撤掉旋转指示。t 可能还嵌在 SetStatusRunning 建的 StackPanel 里，
+            // 直接 Pill.Child = t 会抛“已是另一个元素的逻辑子元素”——异常发生在 FleetRunner.Finished
+            // 里会被静默吞掉，流程链从此卡死，必须先把 t 从旧容器摘出来。
+            if (t != null && !ReferenceEquals(step.Pill.Child, t))
+            {
+                Panel host = t.Parent as Panel;
+                if (host != null) host.Children.Remove(t);
+                step.Pill.Child = t;
+            }
             if (colorKey == Wui.KGreen) Wui.PillSet(step.Pill, text, Wui.KGreen, Wui.KGreenSoft);
             else if (colorKey == Wui.KAmber) Wui.PillSet(step.Pill, text, Wui.KAmber, Wui.KAmberSoft);
             else if (colorKey == Wui.KAccent) Wui.PillSet(step.Pill, text, Wui.KAccent, Wui.KAccentSoft);
@@ -1163,7 +1174,10 @@ namespace UwfTeacher
             if (step == null || step.Pill == null) return;
             TextBlock t = step.Pill.Tag as TextBlock;
             if (t == null) return;
-            // t 此刻还是 Pill 的直接子元素，必须先断开再挂进 HStack，否则报“已是另一个元素的逻辑子元素”
+            // t 可能还嵌在上一轮旋转指示的 StackPanel 里，先摘出来再挂进新的指示条
+            Panel host = t.Parent as Panel;
+            if (host != null) host.Children.Remove(t);
+            // 先断开 Pill 的直接子元素，否则报“已是另一个元素的逻辑子元素”
             step.Pill.Child = null;
             TextBlock sp = Wui.Spinner(Wui.SizeCap, Wui.KAccent);
             sp.Margin = new Thickness(0, 0, 5, 0);
