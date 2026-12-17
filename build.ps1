@@ -207,6 +207,8 @@ AppId={{7C1A2E9D-4F6B-4E52-9A18-3F5D2B8C9A01}
 AppName={#MyAppName}
 AppVerName={#MyAppName} v{#MyAppVersion}
 DefaultDirName={autopf}\UWFTool
+; Inno 6.3+ 对 {autopf} 开头的默认目录会隐藏“选择安装位置”页，这里显式关掉，让老师能自选盘符
+DisableDirPage=no
 DefaultGroupName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppPublisher=XiaoKe
