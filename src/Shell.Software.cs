@@ -20,20 +20,6 @@ namespace UwfTeacher
 
             StackPanel sBody;
             Border src = Wui.Card("把软件批量装进学生机（重启后不丢）", out sBody, null);
-            TextBlock tip = Wui.Wrap(Wui.Text(
-                "选好安装包（或便携版目录）、勾好机器，点「开始安装」自动执行 6 个阶段：关闭还原 → 重启 → 等待在线 → 分发安装 → 恢复还原 → 重启生效。" +
-                "软件在保护关闭期间装进磁盘，重启还原后仍然保留。安装包参数自动识别（Inno / NSIS / MSI 静默安装）。",
-                Wui.SizeBody, false, Wui.KText));
-            tip.LineHeight = 20;
-            tip.Margin = new Thickness(0, 0, 0, Wui.Space.Md);
-            sBody.Children.Add(tip);
-
-            TextBlock tip2 = Wui.Wrap(Wui.Text(
-                "如果保护本来就是关的（刚做过其它批量操作），前几步会自动跳过，直接安装；" +
-                "最后一步会问你是「现在重启」还是「一会重启」——选一会重启可以接着做其它操作，做完到机房总览统一重启。",
-                Wui.SizeCap, false, Wui.KTextMut));
-            tip2.LineHeight = 18;
-            sBody.Children.Add(tip2);
             AddCard(stack, src);
 
             _installFlow = new WInstallWizard(this, _settings, TargetFor, false, false);
@@ -49,20 +35,6 @@ namespace UwfTeacher
 
             StackPanel sBody;
             Border src = Wui.Card("批量卸载学生机上的软件", out sBody, null);
-            TextBlock tip = Wui.Wrap(Wui.Text(
-                "先扫描勾选机器上已安装的程序（读卸载注册表），勾选要卸载的，点「开始卸载」自动执行 6 个阶段：关闭还原 → 重启 → 等待在线 → 远程卸载 → 恢复还原 → 重启生效。" +
-                "也支持直接删除学生机上的便携版目录。",
-                Wui.SizeBody, false, Wui.KText));
-            tip.LineHeight = 20;
-            tip.Margin = new Thickness(0, 0, 0, Wui.Space.Md);
-            sBody.Children.Add(tip);
-
-            TextBlock tip2 = Wui.Wrap(Wui.Text(
-                "如果保护本来就是关的（刚做过其它批量操作），前几步会自动跳过，直接卸载；" +
-                "最后一步会问你是「现在重启」还是「一会重启」——选一会重启可以接着做其它操作，做完到机房总览统一重启。",
-                Wui.SizeCap, false, Wui.KTextMut));
-            tip2.LineHeight = 18;
-            sBody.Children.Add(tip2);
             AddCard(stack, src);
 
             _uninstallFlow = new WUninstallWizard(this, _settings, TargetFor);
@@ -80,6 +52,7 @@ namespace UwfTeacher
             if (_scFlow != null) _scFlow.SetCandidates(list, pre);
             if (_installFlow != null) _installFlow.SetCandidates(list, pre);
             if (_uninstallFlow != null) _uninstallFlow.SetCandidates(list, pre);
+            if (_ipFlow != null) _ipFlow.SetCandidates(list, pre);
         }
     }
 }

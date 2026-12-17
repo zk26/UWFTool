@@ -737,17 +737,9 @@ namespace UwfTeacher
             if (_shortcutMode) return ConfirmShortcutStart(t, plan);
             int n = t.Count;
             string text =
-                "点「确定」后将自动连续执行 6 个阶段（中途不再逐步确认），目标 " + n + " 台计算机。\r\n\r\n" +
-                "【1 关闭保护】将给 " + n + " 台机器排队“关闭 UWF 保护”（暂停还原），重启后系统暂时不再还原，这时才能把软件真正装进去；装完必须执行“恢复还原”，否则这些机器会一直不还原。\r\n\r\n" +
-                "【2 重启】这些计算机会立即重启，请确认没有学生正在使用。\r\n\r\n" +
-                "【3 等待在线】重启后机器离线 1–2 分钟，工具会自动等待所有机器重新上线并确认保护已关闭；若机器一直不在线或保护未关闭，流程会停在这一步。\r\n\r\n" +
-                "【4 分发安装】" + plan + "\r\n" +
-                "注意：在保护状态下安装，写入会全部进 UWF 缓存，缓存写满后机器重启就会黑屏、进不了桌面——工具装前会逐台确认保护已关闭，未生效的机器会跳过。\r\n\r\n" +
-                "【5 恢复还原】将给 " + n + " 台机器重新开启 UWF 保护，重启后生效。安装还没结束就恢复还原并重启，会留下装了一半的系统，重启后可能黑屏" +
-                (_modePortable.IsChecked == true || _wait.IsChecked == true
-                    ? "（安装阶段会等每台机器装完再继续）"
-                    : "（当前未勾选「等待安装结束」，请确认安装可以在后台安全中断）") + "。\r\n\r\n" +
-                "【6 重启生效】最后将重启这些计算机，让恢复保护生效；重启后学生机回到全盘保护状态，软件仍在。请确认没有学生正在使用。\r\n\r\n" +
+                "将自动连续执行 6 个阶段（中途不再逐步确认）：关保护 → 重启 → 等在线 → 分发安装 → 恢复还原 → 重启生效，目标 " + n + " 台。\r\n" +
+                plan + "\r\n" +
+                "重启期间机器离线 1–2 分钟，请确认没有学生正在使用；装完会自动恢复还原并重启。\r\n\r\n" +
                 "确认开始？";
             return Wui.Confirm(_owner, "开始自动安装", text);
         }
@@ -756,13 +748,9 @@ namespace UwfTeacher
         {
             int n = t.Count;
             string text =
-                "点「确定」后将自动连续执行 6 个阶段（中途不再逐步确认），目标 " + n + " 台计算机。\r\n\r\n" +
-                "【1 关闭还原】将给 " + n + " 台机器排队“暂停还原”，重启后系统暂时不再还原，这样壁纸才会写入磁盘；不关还原直接设置，重启后壁纸就会消失。\r\n\r\n" +
-                "【2 重启】这些计算机会立即重启，请确认没有学生正在使用。\r\n\r\n" +
-                "【3 等待在线】重启后机器离线 1–2 分钟，工具会自动等待所有机器重新上线并确认还原已暂停。\r\n\r\n" +
-                "【4 分发壁纸】" + plan + "\r\n壁纸文件会复制到学生机并在已登录的桌面会话里立即生效；机器当前没登录桌面会失败。\r\n\r\n" +
-                "【5 恢复还原】将给 " + n + " 台机器重新开启还原保护，重启后生效。\r\n\r\n" +
-                "【6 重启生效】最后将重启这些计算机，回到全盘还原状态，壁纸仍在。请确认没有学生正在使用。\r\n\r\n" +
+                "将自动连续执行 6 个阶段（中途不再逐步确认）：关保护 → 重启 → 等在线 → 分发壁纸 → 恢复还原 → 重启生效，目标 " + n + " 台。\r\n" +
+                plan + "\r\n" +
+                "壁纸会在已登录的桌面会话里立即生效（没登录桌面会失败）；重启期间机器离线 1–2 分钟。\r\n\r\n" +
                 "确认开始？";
             return Wui.Confirm(_owner, "开始自动换壁纸", text);
         }
@@ -771,13 +759,9 @@ namespace UwfTeacher
         {
             int n = t.Count;
             string text =
-                "点「确定」后将自动连续执行 6 个阶段（中途不再逐步确认），目标 " + n + " 台计算机。\r\n\r\n" +
-                "【1 关闭还原】将给 " + n + " 台机器排队“暂停还原”，重启后系统暂时不再还原，这样快捷方式才会写入磁盘；不关还原直接创建，重启后快捷方式就会消失。\r\n\r\n" +
-                "【2 重启】这些计算机会立即重启，请确认没有学生正在使用。\r\n\r\n" +
-                "【3 等待在线】重启后机器离线 1–2 分钟，工具会自动等待所有机器重新上线并确认还原已暂停。\r\n\r\n" +
-                "【4 创建快捷方式】" + plan + "\r\n快捷方式写到公共桌面，所有账号都能看到；哪台机器上没有对应程序会明确报错。\r\n\r\n" +
-                "【5 恢复还原】将给 " + n + " 台机器重新开启还原保护，重启后生效。\r\n\r\n" +
-                "【6 重启生效】最后将重启这些计算机，回到全盘还原状态，快捷方式仍在。请确认没有学生正在使用。\r\n\r\n" +
+                "将自动连续执行 6 个阶段（中途不再逐步确认）：关保护 → 重启 → 等在线 → 创建快捷方式 → 恢复还原 → 重启生效，目标 " + n + " 台。\r\n" +
+                plan + "\r\n" +
+                "快捷方式写到公共桌面，所有账号都能看到；机器上没装对应程序会明确报错。\r\n\r\n" +
                 "确认开始？";
             return Wui.Confirm(_owner, "开始自动创建快捷方式", text);
         }
@@ -831,10 +815,9 @@ namespace UwfTeacher
         private bool AskRestartNow()
         {
             return Wui.ConfirmChoice(_owner, "重启生效",
-                "恢复还原已排队（重新开启保护），但还没重启。\r\n\r\n" +
-                "「现在重启」：立即重启这些机器，保护马上恢复。\r\n" +
-                "「一会重启」：先不重启，保护保持关闭——可以继续换壁纸 / 创建快捷方式 / 装 / 卸软件，" +
-                "它们检测到保护已关会自动跳过前几步；全部做完后到「机房总览」点「重启」统一生效。",
+                "恢复还原已排队，重启后保护恢复。\r\n\r\n" +
+                "「现在重启」：立即重启，保护马上恢复。\r\n" +
+                "「一会重启」：先保持关闭，可继续换壁纸 / 快捷方式 / 装 / 卸软件（自动跳过前几步），全部做完后到「机房总览」点「重启」统一生效。",
                 "现在重启", "一会重启");
         }
 
@@ -848,10 +831,9 @@ namespace UwfTeacher
             LogLine("已选择「一会重启」：恢复还原已排队，改动不会丢；期间可继续其他批量操作（会自动跳过关保护）。" +
                     "全部做完后到「机房总览」点「重启」统一生效。");
             Wui.Message(_owner, "流程完成（未重启）",
-                "保护恢复已排队，但还没有重启生效。\r\n\r\n" +
-                "· 可以继续换壁纸 / 创建快捷方式 / 安装 / 卸载软件——会自动跳过「关保护」和「重启」阶段。\r\n" +
-                "· 全部做完后到「机房总览」点「重启」，保护自动恢复。\r\n" +
-                "· 注意：不重启期间学生机上的改动会永久保存。");
+                "恢复还原已排队，还没重启生效。\r\n" +
+                "可继续其他批量操作（自动跳过关保护和重启）；全部做完后到「机房总览」点「重启」统一生效。\r\n" +
+                "注意：不重启期间，学生机上的改动会永久保存。");
         }
 
         private void StopAuto(string why, string restText)
@@ -879,17 +861,17 @@ namespace UwfTeacher
             if (_wallpaperMode)
             {
                 LogLine("自动流程全部完成：学生机已重启并回到全盘还原状态，桌面壁纸已更换并保留。");
-                Wui.Message(_owner, "换壁纸完成", "6 个阶段全部完成。\r\n\r\n学生机已重启并回到全盘还原状态，桌面壁纸已更换并保留。");
+                Wui.Message(_owner, "换壁纸完成", "6 个阶段全部完成：学生机已回到全盘保护状态，桌面壁纸已更换并保留。");
             }
             else if (_shortcutMode)
             {
                 LogLine("自动流程全部完成：学生机已重启并回到全盘还原状态，桌面快捷方式已创建并保留。");
-                Wui.Message(_owner, "快捷方式完成", "6 个阶段全部完成。\r\n\r\n学生机已重启并回到全盘还原状态，桌面快捷方式已创建并保留。");
+                Wui.Message(_owner, "快捷方式完成", "6 个阶段全部完成：学生机已回到全盘保护状态，桌面快捷方式已创建并保留。");
             }
             else
             {
                 LogLine("自动流程全部完成：学生机已重启并回到全盘保护状态，刚装的软件仍在。");
-                Wui.Message(_owner, "安装完成", "6 个阶段全部完成。\r\n\r\n学生机已重启并回到全盘保护状态，刚装的软件仍在。");
+                Wui.Message(_owner, "安装完成", "6 个阶段全部完成：学生机已回到全盘保护状态，刚装的软件仍在。");
             }
         }
 
@@ -1288,7 +1270,7 @@ namespace UwfTeacher
             };
             _runner.Finished = delegate
             {
-                SetButtons(true);
+                SetButtons(_autoPhase < 0);   // 自动流程未结束时保持输入区锁定（阶段间隙 / 等在线期间不能改选）
                 _runningStep = null;
                 if (_stopAuto) SetStatus(step, "已取消", Wui.KAmber);
                 else SetStatus(step, "完成 " + ok + " / 失败 " + bad, bad == 0 ? Wui.KGreen : Wui.KAmber);
@@ -1552,7 +1534,7 @@ namespace UwfTeacher
             };
             _runner.Finished = delegate
             {
-                SetButtons(true);
+                SetButtons(_autoPhase < 0);
                 if (_stopAuto) SetStatus(_s4, "已取消", Wui.KAmber);
                 else SetStatus(_s4, "完成 " + ok + " / 失败 " + bad, bad == 0 ? Wui.KGreen : Wui.KAmber);
                 LogLine("壁纸设置结束：成功 " + ok + " 台，失败 " + bad + " 台。");
@@ -1759,6 +1741,11 @@ namespace UwfTeacher
                 string err2;
                 List<Remote.RemoteLinkInfo> links = Remote.ScanStartMenuLinks(t, 120000, out err2);
                 if (links != null && links.Count > 0) anyData = true;
+                // 每台都报出两路扫描各拿到多少条：扫不到 IDLE 这类子工具时，能从日志直接看出是哪一路的问题
+                PostLog("  · " + m.Name + "：已装程序 " + (apps == null ? 0 : apps.Count) + " 条，开始菜单 " +
+                        (links == null ? 0 : links.Count) + " 条" +
+                        (err2.Length > 0 ? "（开始菜单扫描失败：" + Wui.Short(err2, 120) + "）" : "") +
+                        (err.Length > 0 && (apps == null || apps.Count == 0) ? "（已装程序扫描失败：" + Wui.Short(err, 120) + "）" : ""));
                 if (links != null)
                 {
                     foreach (Remote.RemoteLinkInfo l in links)
@@ -1979,7 +1966,7 @@ namespace UwfTeacher
             };
             _runner.Finished = delegate
             {
-                SetButtons(true);
+                SetButtons(_autoPhase < 0);
                 if (_stopAuto) SetStatus(_s4, "已取消", Wui.KAmber);
                 else SetStatus(_s4, "完成 " + ok + " / 失败 " + bad, bad == 0 ? Wui.KGreen : Wui.KAmber);
                 LogLine("快捷方式创建结束：成功 " + ok + " 台，失败 " + bad + " 台。");
@@ -2221,7 +2208,7 @@ namespace UwfTeacher
             };
             _runner.Finished = delegate
             {
-                SetButtons(true);
+                SetButtons(_autoPhase < 0);
                 FinishProgress("安装结束：成功 " + ok + " 台，失败 " + bad + " 台");
                 if (_stopAuto) SetStatus(_s4, "已取消", Wui.KAmber);
                 else SetStatus(_s4, "完成 " + ok + " / 失败 " + bad, bad == 0 ? Wui.KGreen : Wui.KAmber);
@@ -2330,7 +2317,7 @@ namespace UwfTeacher
             };
             _runner.Finished = delegate
             {
-                SetButtons(true);
+                SetButtons(_autoPhase < 0);
                 FinishProgress("部署结束：成功 " + ok + " 台，失败 " + bad + " 台");
                 if (_stopAuto) SetStatus(_s4, "已取消", Wui.KAmber);
                 else SetStatus(_s4, "完成 " + ok + " / 失败 " + bad, bad == 0 ? Wui.KGreen : Wui.KAmber);

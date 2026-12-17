@@ -764,10 +764,9 @@ namespace UwfTeacher
         private bool AskRestartNow()
         {
             return Wui.ConfirmChoice(_owner, "重启生效",
-                "恢复还原已排队（重新开启保护），但还没重启。\r\n\r\n" +
-                "「现在重启」：立即重启这些机器，保护马上恢复。\r\n" +
-                "「一会重启」：先不重启，保护保持关闭——可以继续换壁纸 / 创建快捷方式 / 装 / 卸软件，" +
-                "它们检测到保护已关会自动跳过前几步；全部做完后到「机房总览」点「重启」统一生效。",
+                "恢复还原已排队，重启后保护恢复。\r\n\r\n" +
+                "「现在重启」：立即重启，保护马上恢复。\r\n" +
+                "「一会重启」：先保持关闭，可继续换壁纸 / 快捷方式 / 装 / 卸软件（自动跳过前几步），全部做完后到「机房总览」点「重启」统一生效。",
                 "现在重启", "一会重启");
         }
 
@@ -779,10 +778,9 @@ namespace UwfTeacher
                     "全部做完后到「机房总览」点「重启」统一生效。");
             EndFlow();
             Wui.Message(_owner, "流程完成（未重启）",
-                "保护恢复已排队，但还没有重启生效。\r\n\r\n" +
-                "· 可以继续换壁纸 / 创建快捷方式 / 安装 / 卸载软件——会自动跳过「关保护」和「重启」阶段。\r\n" +
-                "· 全部做完后到「机房总览」点「重启」，保护自动恢复。\r\n" +
-                "· 注意：不重启期间学生机上的改动会永久保存。");
+                "恢复还原已排队，还没重启生效。\r\n" +
+                "可继续其他批量操作（自动跳过关保护和重启）；全部做完后到「机房总览」点「重启」统一生效。\r\n" +
+                "注意：不重启期间，学生机上的改动会永久保存。");
         }
 
         /// <summary>
@@ -1198,7 +1196,7 @@ namespace UwfTeacher
             };
             _runner.Finished = delegate
             {
-                SetButtons(true);
+                SetButtons(!_flowRunning);   // 自动流程未结束时保持输入区锁定
                 _stageBad = bad;
                 SetStatus(step, "完成 " + ok + " / 失败 " + bad, bad == 0 ? Wui.KGreen : Wui.KAmber);
                 LogLine(title + "结束：成功 " + ok + " 台，失败 " + bad + " 台。");
@@ -1229,7 +1227,8 @@ namespace UwfTeacher
             if (quiet) SetDetailOnly(_s3, "检测中…", Wui.KAccent);
             else SetStatus(_s3, "检测中…", Wui.KAccent);
             // 自动检查（进页面时）不锁输入区：只是读状态，老师可以边等边勾选；顶部胶囊会显示「检测中…」
-            if (!quiet) SetButtons(false);
+            // 流程执行中（等在线阶段）：保持锁定，老师不能中途改选目标或程序
+            if (!quiet) SetButtons(!_flowRunning);
             _runLabel = quiet ? "检测中" : "执行中";
             LogLine((quiet ? "自动检查" : "检测") + "在线状态：" + targets.Count + " 台。");
             ShowBusy(quiet ? "正在自动检查机器状态" : "正在检测在线状态",
@@ -1276,7 +1275,7 @@ namespace UwfTeacher
             };
             _runner.Finished = delegate
             {
-                if (!quiet) SetButtons(true);
+                if (!quiet) SetButtons(!_flowRunning);
                 _runLabel = "执行中";
                 bool ready = online == targets.Count && guarded == 0;
                 _onlineReady = ready;
@@ -1404,6 +1403,9 @@ namespace UwfTeacher
 
             SetStatusRunning(_s4, "卸载中…");
             SetButtons(false);
+            // Work 在后台线程跑，CheckBox/TextBox 等 WPF 对象只能在 UI 线程读，先取好值带进去
+            bool silent = _silent.IsChecked == true;
+            string extraArgs = _extraArgs.Text ?? "";
             BeginProgress("准备卸载 " + chosen.Count + " 个程序");
             LogLine("开始远程卸载：" + names + " → " + targets.Count + " 台。");
             ShowBusy("正在远程卸载", "正在逐台卸载所选程序（每台的卸载命令按扫描结果执行），请等待。", targets.Count);
@@ -1434,7 +1436,7 @@ namespace UwfTeacher
                         PostLog("  · " + m.Name + " 未安装「" + app.Name + "」，跳过");
                         continue;
                     }
-                    string cmd = Remote.BuildUninstallCommand(info, _silent.IsChecked == true, _extraArgs.Text);
+                    string cmd = Remote.BuildUninstallCommand(info, silent, extraArgs);
                     if (cmd.Length == 0)
                     {
                         PostLog("  × " + m.Name + " 「" + app.Name + "」注册表里没有卸载命令，只能手动删");
@@ -1508,7 +1510,7 @@ namespace UwfTeacher
             };
             _runner.Finished = delegate
             {
-                SetButtons(true);
+                SetButtons(!_flowRunning);
                 _stageBad = bad;
                 FinishProgress("卸载结束：成功 " + ok + " 台，失败 " + bad + " 台");
                 SetStatus(_s4, "完成 " + ok + " / 失败 " + bad, bad == 0 ? Wui.KGreen : Wui.KAmber);
@@ -1590,7 +1592,7 @@ namespace UwfTeacher
             };
             _runner.Finished = delegate
             {
-                SetButtons(true);
+                SetButtons(!_flowRunning);
                 _stageBad = bad;
                 FinishProgress("卸载结束：成功 " + ok + " 台，失败 " + bad + " 台");
                 SetStatus(_s4, "完成 " + ok + " / 失败 " + bad, bad == 0 ? Wui.KGreen : Wui.KAmber);
@@ -1633,36 +1635,21 @@ namespace UwfTeacher
             if (chosen.Count > 8) names.Append(" 等 " + chosen.Count + " 个");
 
             return Wui.Confirm(_owner, "开始远程卸载",
-                "将对 " + targets.Count + " 台机器自动依次执行 6 个阶段。\r\n\r\n" +
-                "① 关还原：将给 " + targets.Count + " 台机器排队“关闭 UWF 保护”，重启后系统暂时不再还原，这时才能把软件真正卸掉。\r\n" +
-                "卸完必须执行“恢复还原”，否则这些机器会一直不还原。\r\n\r\n" +
-                "② 重启：这些计算机会立即重启，请确认没有学生正在使用。\r\n\r\n" +
-                "③ 等在线：自动检测，确认所有机器在线且保护已关闭才会开始卸载。\r\n\r\n" +
-                "④ 卸载：将卸载：" + names + "\r\n" +
-                "目标：" + targets.Count + " 台（机器上没装的自动跳过）\r\n" +
+                "将自动连续执行 6 个阶段：关保护 → 重启 → 等在线 → 卸载 → 恢复还原 → 重启生效，目标 " + targets.Count + " 台。\r\n" +
+                "卸载：" + names + "（机器上没装的自动跳过）\r\n" +
                 "卸载方式：" + (_silent.IsChecked == true ? "静默卸载（参数按类型自动补）" : "不加静默参数（可能弹界面等人点）") +
-                (_wait.IsChecked == true ? "，等待卸载完成" : "，不等待卸载完成") +
-                "\r\n\r\n卸载完成后会自动执行恢复还原、重启生效。\r\n\r\n" +
-                "⑤ 恢复还原：将给 " + targets.Count + " 台机器重新开启 UWF 保护，重启后生效；会在卸载阶段结束后自动执行。\r\n\r\n" +
-                "⑥ 重启生效：将重启 " + targets.Count + " 台计算机，让恢复保护生效，请确认没有学生正在使用。\r\n\r\n" +
+                (_wait.IsChecked == true ? "，等待卸载完成" : "，不等待卸载完成") + "\r\n" +
+                "重启期间机器离线 1–2 分钟，请确认没有学生正在使用；卸完会自动恢复还原并重启。\r\n\r\n" +
                 "确定开始？");
         }
 
         private bool ConfirmPortableFlow(List<Machine> targets, string dir)
         {
             return Wui.Confirm(_owner, "开始卸载便携版",
-                "将对 " + targets.Count + " 台机器自动依次执行 6 个阶段。\r\n\r\n" +
-                "① 关还原：将给 " + targets.Count + " 台机器排队“关闭 UWF 保护”，重启后系统暂时不再还原，这时才能把目录真正删掉。\r\n" +
-                "卸完必须执行“恢复还原”，否则这些机器会一直不还原。\r\n\r\n" +
-                "② 重启：这些计算机会立即重启，请确认没有学生正在使用。\r\n\r\n" +
-                "③ 等在线：自动检测，确认所有机器在线且保护已关闭才会开始卸载。\r\n\r\n" +
-                "④ 卸载：将删除学生机上的整个目录 " + dir + "，目录内所有内容不可恢复。\r\n" +
-                "注意：所有选中主机的便携版目录必须完全相同（含盘符大小写与路径分隔符），目录不一致的主机会删不到或删错位置，请先逐台确认。\r\n" +
-                "目标：" + targets.Count + " 台；同时会尽力删除安装向导创建的公共桌面同名快捷方式。\r\n\r\n" +
-                "卸载完成后会自动执行恢复还原、重启生效。\r\n\r\n" +
-                "⑤ 恢复还原：将给 " + targets.Count + " 台机器重新开启 UWF 保护，重启后生效；会在卸载阶段结束后自动执行。\r\n\r\n" +
-                "⑥ 重启生效：将重启 " + targets.Count + " 台计算机，让恢复保护生效，请确认没有学生正在使用。\r\n\r\n" +
-                "确定开始？");
+                "将自动连续执行 6 个阶段：关保护 → 重启 → 等在线 → 卸载 → 恢复还原 → 重启生效，目标 " + targets.Count + " 台。\r\n" +
+                "将删除学生机上的整个目录：" + dir + "（目录内所有内容不可恢复）\r\n" +
+                "注意：所有选中主机的目录必须完全相同（含盘符与路径分隔符），不一致的主机会删不到或删错位置；同时尽力删除同名桌面快捷方式。\r\n" +
+                "卸完会自动恢复还原并重启。确定开始？");
         }
 
         // ---------------------------------------------------------------- 杂项

@@ -1559,7 +1559,9 @@ namespace UwfTeacher
             r.Command = "换壁纸 " + Path.GetFileName(localImage);
 
             string id = Guid.NewGuid().ToString("N").Substring(0, 8);
-            string dir = @"C:\Windows\Temp\UWFTeacher";
+            // 图片 / BMP / 结果标记放 Public 下的专用目录：C:\Windows\Temp 会被很多机房镜像的开机清理脚本清空，
+            // 而且标准用户默认读不了里面别人创建的文件（表现为设完壁纸重启后桌面变黑）。Public 对所有用户可读可写。
+            string dir = @"C:\Users\Public\UWFtool\wallpaper";
             string ext = (Path.GetExtension(localImage) ?? "").ToLowerInvariant();
             if (ext.Length == 0 || ext.Length > 5) ext = ".jpg";
             // 图片用固定文件名：换一次覆盖一次，不往目标机堆垃圾文件
@@ -1578,7 +1580,7 @@ namespace UwfTeacher
             if (auth.Length > 0) { r.StdErr = auth; r.ExitCode = -14; return r; }
             try
             {
-                string root = ShareRoot(t);
+                string root = @"\\" + t.Host + @"\C$\Users\Public\UWFtool\wallpaper";
                 try { Directory.CreateDirectory(root); }
                 catch (Exception ex) { r.StdErr = "无法访问 \\\\" + t.Host + "\\C$（" + ex.Message + "）。"; r.ExitCode = -14; return r; }
 
@@ -1639,6 +1641,8 @@ namespace UwfTeacher
 
                 string outerPs =
                     "$ErrorActionPreference='Continue'\r\n" +
+                    // 先清掉上次可能残留的结果标记，避免还没跑完就误读旧结果
+                    "Remove-Item '" + dir + "\\" + doneName + "' -ErrorAction SilentlyContinue\r\n" +
                     "$u=(Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue).UserName\r\n" +
                     "if(-not $u){ Set-Content -Path '" + dir + "\\" + doneName + "' -Value 'ERR: 目标机当前没有用户登录桌面，壁纸只能设给已登录的桌面'; exit 3 }\r\n" +
                     "$n='UWFt-wall_" + id + "'\r\n" +
@@ -1722,7 +1726,7 @@ namespace UwfTeacher
             }
             finally
             {
-                try { CleanupWallpaper(ShareRoot(t), id); } catch { }
+                try { CleanupWallpaper(@"\\" + t.Host + @"\C$\Users\Public\UWFtool\wallpaper", id); } catch { }
                 DisconnectShare(t);
             }
         }
@@ -1742,8 +1746,111 @@ namespace UwfTeacher
             // BMP 与源图都是固定名，每次换壁纸覆盖，不会堆积。
         }
 
-        // ---------------------------------------------------------------- actions
+        // ---------------------------------------------------------------- static ip
 
+        /// <summary>
+        /// 把「改静态IP」脚本写到学生机 C:\Users\Public\UWFtool\ip 并启动。
+        /// 脚本自动找活动网卡改 IP / 掩码 / 网关 / DNS，排队恢复 UWF 保护后自动重启，跑完删除自身；
+        /// 一旦 IP 改掉连接就断，结果无法回传——成功与否只能等新 IP 上线来确认。
+        /// </summary>
+        public static UwfResult SetStaticIp(RemoteTarget t, string ip, int prefixLen, string gateway, string dns)
+        {
+            UwfResult r = new UwfResult();
+            r.Command = "改静态IP " + ip;
+            string id = Guid.NewGuid().ToString("N").Substring(0, 8);
+            string dir = @"C:\Users\Public\UWFtool\ip";
+            string psName = "ip_" + id + ".ps1";
+            string runName = "ip_" + id + ".cmd";
+
+            string auth = ConnectShare(t);
+            if (auth.Length > 0) { r.StdErr = auth; r.ExitCode = -14; return r; }
+            try
+            {
+                string root = @"\\" + t.Host + @"\C$\Users\Public\UWFtool\ip";
+                try { Directory.CreateDirectory(root); }
+                catch (Exception ex) { r.StdErr = "无法访问 \\\\" + t.Host + "\\C$（" + ex.Message + "）。"; r.ExitCode = -14; return r; }
+
+                // ps1（UTF-8 BOM）：找活动网卡 → 改 IP（先停 DHCP、清旧地址路由）→ 排队恢复 UWF 保护
+                // 失败时不重启、不恢复保护也不动 IP：机器留在旧地址，老师能连上来查 ip_change.log
+                string ps =
+                    "$ErrorActionPreference='Stop'\r\n" +
+                    "$dir='" + dir + "'\r\n" +
+                    "$log=Join-Path $dir 'ip_change.log'\r\n" +
+                    "function W([string]$m){ Add-Content -Path $log -Value ((Get-Date -Format 'yyyy-MM-dd HH:mm:ss')+' '+$m) }\r\n" +
+                    "try{\r\n" +
+                    "W('--- start: set ip " + ip + "/" + prefixLen + " ---')\r\n" +
+                    "$ad=Get-NetAdapter | Where-Object {$_.Status -eq 'Up'} | Sort-Object ifIndex | Select-Object -First 1\r\n" +
+                    "if(-not $ad){ throw '没有找到活动网卡（Status=Up）' }\r\n" +
+                    "$if=$ad.ifIndex\r\n" +
+                    "W('adapter: '+$ad.Name+' (ifIndex '+$if+')')\r\n" +
+                    "Set-NetIPInterface -InterfaceIndex $if -Dhcp Disabled -ErrorAction SilentlyContinue\r\n" +
+                    "Remove-NetIPAddress -InterfaceIndex $if -Confirm:$false -ErrorAction SilentlyContinue\r\n" +
+                    "Remove-NetRoute -InterfaceIndex $if -Confirm:$false -ErrorAction SilentlyContinue\r\n" +
+                    (gateway.Length > 0
+                        ? "New-NetIPAddress -InterfaceIndex $if -IPAddress '" + ip + "' -PrefixLength " + prefixLen + " -DefaultGateway '" + gateway + "' -ErrorAction Stop | Out-Null\r\n"
+                        : "New-NetIPAddress -InterfaceIndex $if -IPAddress '" + ip + "' -PrefixLength " + prefixLen + " -ErrorAction Stop | Out-Null\r\n") +
+                    (dns.Length > 0
+                        ? "Set-DnsClientServerAddress -InterfaceIndex $if -ServerAddresses ('" + dns + "'.Split(',')) -ErrorAction Stop\r\n"
+                        : "") +
+                    "W('ip set ok')\r\n" +
+                    "}catch{\r\n" +
+                    "try{ W('ERROR: '+$_.Exception.Message) }catch{}\r\n" +
+                    "& \"$env:SystemRoot\\System32\\uwfmgr.exe\" filter enable 2>$null | Out-Null\r\n" +
+                    "W('failed: no reboot, filter enable queued')\r\n" +
+                    "exit 1\r\n" +
+                    "}\r\n" +
+                    "& \"$env:SystemRoot\\System32\\uwfmgr.exe\" filter enable 2>$null | Out-Null\r\n" +
+                    "W('filter enable queued, reboot in 3s')\r\n" +
+                    "exit 0\r\n";
+
+                // cmd（GBK）：跑 ps1 → 成功才删脚本并重启；失败只删脚本（机器留在旧地址便于排查）
+                string run =
+                    "@echo off\r\n" +
+                    "chcp 936 >nul 2>&1\r\n" +
+                    "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"" + dir + "\\" + psName + "\" > \"" + dir + "\\" + psName + ".log\" 2>&1\r\n" +
+                    "if errorlevel 1 goto fail\r\n" +
+                    "shutdown.exe /r /t 3 /f /c \"UWFtool: IP changed, rebooting\"\r\n" +
+                    "del /q \"" + dir + "\\" + psName + "\" \"" + dir + "\\" + psName + ".log\" >nul 2>&1\r\n" +
+                    "del /q \"%~f0\" >nul 2>&1\r\n" +
+                    "goto :eof\r\n" +
+                    ":fail\r\n" +
+                    "del /q \"" + dir + "\\" + psName + "\" \"" + dir + "\\" + psName + ".log\" >nul 2>&1\r\n" +
+                    "del /q \"%~f0\" >nul 2>&1\r\n";
+
+                try
+                {
+                    File.WriteAllText(Path.Combine(root, psName), ps, new UTF8Encoding(true));
+                    File.WriteAllText(Path.Combine(root, runName), run, ScriptEncoding());
+                }
+                catch (Exception ex)
+                {
+                    r.StdErr = "无法写入远程脚本：" + ex.Message;
+                    r.ExitCode = -15;
+                    return r;
+                }
+
+                string err;
+                uint pid;
+                bool started = StartProcess(t, "cmd.exe /c \"" + dir + "\\" + runName + "\"", out err, out pid);
+                if (!started)
+                {
+                    r.StdErr = err.Length > 0 ? err : "改IP脚本启动失败。";
+                    r.ExitCode = -12;
+                    try { File.Delete(Path.Combine(root, psName)); } catch { }
+                    try { File.Delete(Path.Combine(root, runName)); } catch { }
+                    return r;
+                }
+                r.StdOut = "已启动（脚本会自动改IP、恢复保护并重启）";
+                r.ExitCode = 0;
+                return r;
+            }
+            finally
+            {
+                DisconnectShare(t);
+            }
+        }
+
+        // ---------------------------------------------------------------- actions
         /// <summary>verb: enable / disable / restart / shutdown</summary>
         public static UwfResult Action(RemoteTarget t, string verb, RemoteState st)
         {
@@ -1940,6 +2047,7 @@ namespace UwfTeacher
             foreach (string raw in r.All.Split('\n'))
             {
                 string line = raw.Trim();
+                if (line.StartsWith("LNKERR|")) { error = line.Substring(7).Trim(); continue; }
                 if (!line.StartsWith("LNK|")) continue;
                 string[] parts = line.Substring(4).Split('|');
                 if (parts.Length < 6) continue;
@@ -1952,6 +2060,12 @@ namespace UwfTeacher
                 if (l.Name.Length == 0 || l.TargetPath.Length == 0) continue;
                 if (!byName.ContainsKey(l.Name)) byName[l.Name] = l;
             }
+            // 脚本一行结果都没回（连计数行都没有）：多半是脚本没跑起来或被截断，明确报出来，
+            // 不能静默返回空列表——那会让「扫不到 IDLE 这类子工具」变成无头案
+            if (byName.Count == 0 && error.Length == 0 && !r.All.Contains("LNKEND|"))
+            {
+                error = Wui.Short(r.All.Length > 0 ? r.All : "扫描脚本没有返回任何结果", 200);
+            }
             list.AddRange(byName.Values);
             list.Sort(delegate(RemoteLinkInfo x, RemoteLinkInfo y) { return string.Compare(x.Name, y.Name, StringComparison.CurrentCultureIgnoreCase); });
             return list;
@@ -1961,17 +2075,22 @@ namespace UwfTeacher
         {
             StringBuilder ps = new StringBuilder();
             ps.AppendLine("$ErrorActionPreference='SilentlyContinue'");
-            ps.AppendLine("$sh=New-Object -ComObject WScript.Shell");
+            ps.AppendLine("$sh=$null");
+            ps.AppendLine("try{ $sh=New-Object -ComObject WScript.Shell }catch{ }");
+            ps.AppendLine("if(-not $sh){ 'LNKERR|WScript.Shell COM 创建失败（目标机 PowerShell/COM 组件异常）'; exit }");
             ps.AppendLine("$dirs=@(\"$env:ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\",");
             ps.AppendLine("\"$env:APPDATA\\Microsoft\\Windows\\Start Menu\\Programs\",");
             // 远程执行多在 SYSTEM 上下文，$env:APPDATA 指向的是系统配置文件而不是登录学生的——
             // 枚举所有用户资料的开始菜单，才能扫到按用户安装的软件（如 Python 的 IDLE）
             ps.AppendLine("\"C:\\Users\\*\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\")");
+            ps.AppendLine("$n=0");
             ps.AppendLine("Get-ChildItem -Path $dirs -Filter '*.lnk' -Recurse | ForEach-Object {");
             ps.AppendLine("  $l=$sh.CreateShortcut($_.FullName); $t=[string]$l.TargetPath;");
             ps.AppendLine("  if($t -and $t.ToLower().EndsWith('.exe') -and (Test-Path $t)){");
-            ps.AppendLine("    ('LNK|'+($_.BaseName -replace '\\|','/')+'|'+($_.FullName -replace '\\|','/')+'|'+($t -replace '\\|','/')+'|'+([string]$l.Arguments -replace '\\|','/')+'|'+([string]$l.WorkingDirectory -replace '\\|','/'))");
+            ps.AppendLine("    ('LNK|'+($_.BaseName -replace '\\|','/')+'|'+($_.FullName -replace '\\|','/')+'|'+($t -replace '\\|','/')+'|'+([string]$l.Arguments -replace '\\|','/')+'|'+([string]$l.WorkingDirectory -replace '\\|','/'));");
+            ps.AppendLine("    $n++");
             ps.AppendLine("  } }");
+            ps.AppendLine("'LNKEND|'+$n");
             return ps.ToString();
         }
 

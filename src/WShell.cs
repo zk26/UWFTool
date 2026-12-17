@@ -30,31 +30,15 @@ namespace UwfTeacher
         private bool _localLoaded;
         private bool _closed;
         public bool SuppressStartupRefresh;
-        public int PageCount { get { return 13; } }
+        public int PageCount { get { return 14; } }
 
         private static readonly string[] _pageNames =
         {
-            "机房总览", "机器清单", "母盘放行检查", "本机状态", "本机安装", "排除管理", "磁盘与缓存", "操作日志", "安装软件", "卸载软件", "换壁纸", "创建快捷图标", "关于"
-        };
-        private static readonly string[] _pageHints =
-        {
-            "选中机器后直接批量操作：暂停 / 恢复还原、重启 / 关机",
-            "添加 / 导入 / 扫描学生机，统一连接账号",
-            "做母盘前检测 WMI / SMB 放行",
-            "本机 UWF 状态与常用操作",
-            "本机安装软件并保留",
-            "文件、目录、注册表排除",
-            "受保护卷与缓存设置",
-            "操作记录与诊断",
-            "批量把软件装进学生机（关还原期间写入，重启后保留）",
-            "批量卸载学生机上已安装的程序",
-            "把一张图片批量设为学生机桌面壁纸",
-            "把学生机已安装程序或已有文件快捷到桌面",
-            "项目介绍、作者信息与赞助支持"
+            "机房总览", "机器清单", "母盘放行检查", "本机状态", "本机安装", "排除管理", "磁盘与缓存", "操作日志", "安装软件", "卸载软件", "换壁纸", "创建快捷图标", "改静态IP", "关于"
         };
         private static readonly string[] _pageIcons =
         {
-            "monitor", "fleet", "shield", "home", "wrench", "gear", "database", "log", "package", "trash", "image", "link", "info"
+            "monitor", "fleet", "shield", "home", "wrench", "gear", "database", "log", "package", "trash", "image", "link", "ip", "info"
         };
 
         // ------------------------------------------------------------------ UI 引用
@@ -64,7 +48,6 @@ namespace UwfTeacher
         private Path[] _navIcons;
         private TextBlock[] _navTexts;
         private TextBlock _pageTitle;
-        private TextBlock _pageSub;
         private TextBlock _machineLabel;
         private Ellipse _onlineDot;
         private Ellipse _verDot;
@@ -186,7 +169,7 @@ namespace UwfTeacher
             Closing += delegate(object s, System.ComponentModel.CancelEventArgs e)
             {
                 // 批量任务进行中点 X：确认后立刻退出，后台收尾自己继续
-                bool flowRunning = FlowRunningOnPage(8) || FlowRunningOnPage(9) || FlowRunningOnPage(10) || FlowRunningOnPage(11);
+                bool flowRunning = FlowRunningOnPage(8) || FlowRunningOnPage(9) || FlowRunningOnPage(10) || FlowRunningOnPage(11) || FlowRunningOnPage(12);
                 if ((_runner != null && _runner.Running) || flowRunning)
                 {
                     if (!Wui.ConfirmDanger(this, "退出",
@@ -274,10 +257,6 @@ namespace UwfTeacher
             brand.Children.Add(brandName);
             top.Children.Add(brand);
 
-            TextBlock brandSub = Wui.Text("UWF 教师控制台", Wui.SizeTiny, false, Wui.KSidebarMut);
-            brandSub.Margin = new Thickness(18, 3, 0, 0);
-            top.Children.Add(brandSub);
-
             top.Children.Add(SideDivider(Wui.Space.Lg));
 
             // 导航：机房[总览/清单] 母盘[放行检查] 本机[状态/安装/排除/磁盘/日志]
@@ -301,8 +280,9 @@ namespace UwfTeacher
             top.Children.Add(MakeNav(9));
             top.Children.Add(MakeNav(10));
             top.Children.Add(MakeNav(11));
-            top.Children.Add(GroupLabel("其他"));
             top.Children.Add(MakeNav(12));
+            top.Children.Add(GroupLabel("其他"));
+            top.Children.Add(MakeNav(13));
 
             side.Children.Add(top);
 
@@ -461,9 +441,6 @@ namespace UwfTeacher
             titles.Margin = new Thickness(Wui.Space.Xxl, 0, 0, 0);
             _pageTitle = Wui.Text(_pageNames[0], Wui.SizeTitle - 2, true, Wui.KText);
             titles.Children.Add(_pageTitle);
-            _pageSub = Wui.Text(_pageHints[0], Wui.SizeTiny, false, Wui.KTextMut);
-            _pageSub.Margin = new Thickness(0, 2, 0, 0);
-            titles.Children.Add(_pageSub);
             top.Children.Add(titles);
 
             // 在线标签（教师机名 + 在线台数 + 状态点）
@@ -585,7 +562,7 @@ namespace UwfTeacher
             _pageHost.SetValue(Grid.RowProperty, 1);
             content.Children.Add(_pageHost);
 
-            _pages = new Grid[13];
+            _pages = new Grid[14];
             _pages[0] = BuildFleetPage();
             _pages[1] = BuildInventoryPage();
             _pages[2] = BuildMasterCheckPage();
@@ -598,7 +575,8 @@ namespace UwfTeacher
             _pages[9] = BuildUninstallFleetPage();
             _pages[10] = BuildWallpaperPage();
             _pages[11] = BuildShortcutPage();
-            _pages[12] = BuildAboutPage();
+            _pages[12] = BuildIpPage();
+            _pages[13] = BuildAboutPage();
             for (int i = 0; i < _pages.Length; i++)
             {
                 _pages[i].Visibility = i == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -620,6 +598,7 @@ namespace UwfTeacher
                 case 9: return _uninstallFlow != null && _uninstallFlow.IsRunning;
                 case 10: return _wpFlow != null && _wpFlow.IsRunning;
                 case 11: return _scFlow != null && _scFlow.IsRunning;
+                case 12: return _ipFlow != null && _ipFlow.IsRunning;
                 default: return false;
             }
         }
@@ -644,7 +623,6 @@ namespace UwfTeacher
                 SetNavSelected(i, i == index);
             }
             _pageTitle.Text = _pageNames[index];
-            _pageSub.Text = _pageHints[index];
 
             if (index >= 3 && index <= 6 && !_localLoaded && !SuppressStartupRefresh)
             {
@@ -652,7 +630,7 @@ namespace UwfTeacher
                 ReloadState(false);
             }
             if (index == 1) RefreshInventory();
-            if (index >= 8 && index <= 11) RefreshFlowPages();
+            if (index >= 8 && index <= 12) RefreshFlowPages();
             if (index == 2)
             {
                 if (MasterAudit.HasFresh) ShowCachedMasterCheck();
