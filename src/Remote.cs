@@ -254,6 +254,36 @@ namespace UwfTeacher
             return ArpAlive(host);
         }
 
+        /// <summary>读目标机当前活动网卡的 IPv4 地址（读不到 / 离线返回空串）。给「改静态IP」页显示现状用。</summary>
+        public static string QueryIp(RemoteTarget t)
+        {
+            try
+            {
+                ManagementScope scope = BuildScope(t, @"root\cimv2", 10);
+                using (ManagementObjectSearcher s = new ManagementObjectSearcher(scope,
+                    new ObjectQuery("SELECT IPAddress FROM Win32_NetworkAdapterConfiguration WHERE IPEnabled=TRUE")))
+                using (ManagementObjectCollection list = s.Get())
+                {
+                    foreach (ManagementObject mo in list)
+                    {
+                        using (mo)
+                        {
+                            string[] ips = mo["IPAddress"] as string[];
+                            if (ips == null) continue;
+                            foreach (string a in ips)
+                            {
+                                System.Net.IPAddress v;
+                                if (System.Net.IPAddress.TryParse(a, out v) && v.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork)
+                                    return a;
+                            }
+                        }
+                    }
+                }
+            }
+            catch { }
+            return "";
+        }
+
         private static bool TcpAlive(string host, int port, int timeoutMs)
         {
             TcpClient client = null;
@@ -2050,7 +2080,9 @@ namespace UwfTeacher
                 if (line.StartsWith("LNKERR|")) { error = line.Substring(7).Trim(); continue; }
                 if (!line.StartsWith("LNK|")) continue;
                 string[] parts = line.Substring(4).Split('|');
-                if (parts.Length < 6) continue;
+                // 脚本格式 LNK|名称|lnk路径|目标|参数|工作目录 → 去掉前缀后是 5 段（工作目录可为空）
+                // 之前误写成 < 6：所有开始菜单条目全被丢弃，IDLE 这类子工具从来没进过列表
+                if (parts.Length < 5) continue;
                 RemoteLinkInfo l = new RemoteLinkInfo();
                 l.Name = parts[0].Trim();
                 l.LinkPath = parts[1].Trim();

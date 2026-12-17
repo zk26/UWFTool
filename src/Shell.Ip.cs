@@ -51,6 +51,10 @@ namespace UwfTeacher
         private readonly List<Machine> _candidates = new List<Machine>();
         private readonly Dictionary<Machine, CheckBox> _checks = new Dictionary<Machine, CheckBox>();
         private readonly Dictionary<Machine, TextBox> _ipBoxes = new Dictionary<Machine, TextBox>();
+        // 自动检查抓到的「当前IP」：按机器存（行重建时直接回显）
+        private readonly Dictionary<Machine, string> _curIp = new Dictionary<Machine, string>();
+        private readonly object _curIpLock = new object();
+        private readonly Dictionary<Machine, TextBlock> _curIpLabels = new Dictionary<Machine, TextBlock>();
         private TextBlock _machineCount;
         private StackPanel _machineList;
         private TextBox _mask, _gw, _dns;
@@ -107,6 +111,7 @@ namespace UwfTeacher
             _candidates.AddRange(machines);
             _checks.Clear();
             _ipBoxes.Clear();
+            _curIpLabels.Clear();
             _machineList.Children.Clear();
             foreach (Machine m in _candidates)
             {
@@ -120,7 +125,10 @@ namespace UwfTeacher
                 TextBox ip = Wui.Input();
                 ip.Width = 160;
                 ip.TextAlignment = TextAlignment.Center;
-                if (IsIp(m.Name)) ip.Text = m.Name;   // 现在就是 IP：预填，老师只改要变的部分
+                // 预填：连接地址本身是 IP 直接用；否则用自动检查抓到的当前IP
+                string known;
+                if (IsIp(m.Name)) ip.Text = m.Name;
+                else if (_curIp.TryGetValue(m, out known) && IsIp(known)) ip.Text = known;
                 ip.Margin = new Thickness(Wui.Space.Md, 0, 0, 0);
                 ip.VerticalAlignment = VerticalAlignment.Center;
                 _ipBoxes[m] = ip;
@@ -136,9 +144,13 @@ namespace UwfTeacher
                 TextBlock t1 = Wui.Text(m.DisplayName, Wui.SizeBody, false, Wui.KText);
                 t1.TextTrimming = TextTrimming.CharacterEllipsis;
                 nm.Children.Add(t1);
-                TextBlock t2 = Wui.Text(m.Name, Wui.SizeTiny, false, Wui.KTextMut);
+                // 第二行：连接地址 + 当前IP（自动检查后回填，离线/查不到显示 未知）
+                string cur;
+                bool hasIp = _curIp.TryGetValue(m, out cur) && cur.Length > 0;
+                TextBlock t2 = Wui.Text(m.Name + (hasIp ? "  ·  当前IP " + cur : ""), Wui.SizeTiny, false, Wui.KTextMut);
                 t2.TextTrimming = TextTrimming.CharacterEllipsis;
                 nm.Children.Add(t2);
+                _curIpLabels[m] = t2;
                 Grid.SetColumn(nm, 1);
                 row.Children.Add(nm);
                 Grid.SetColumn(ip, 2);
@@ -367,7 +379,7 @@ namespace UwfTeacher
             foreach (KeyValuePair<Machine, CheckBox> kv in _checks) kv.Value.IsChecked = on;
         }
 
-        /// <summary>按网关前缀 + 旧IP尾号批量生成新IP（网关没填就用各自旧IP的前三段；不是IP的按顺序编号）。</summary>
+        /// <summary>按网关前缀 + 当前IP尾号批量生成新IP（网关没填就用各自当前IP的前三段；查不到IP的按顺序编号）。</summary>
         private void AutoFillIp()
         {
             string gw = _gw.Text.Trim();
@@ -378,6 +390,11 @@ namespace UwfTeacher
                 TextBox b;
                 if (!_ipBoxes.TryGetValue(m, out b)) continue;
                 string old = m.Name;
+                lock (_curIpLock)
+                {
+                    string ip;
+                    if (_curIp.TryGetValue(m, out ip) && IsIp(ip)) old = ip;   // 优先用查到的真实IP
+                }
                 string tail;
                 string prefix = gwPrefix;
                 if (IsIp(old))
@@ -469,7 +486,12 @@ namespace UwfTeacher
             int shown = 0;
             foreach (Machine m in t)
             {
-                if (shown < 6) plan.AppendLine("  " + m.DisplayName + "：" + m.Name + " → " + map[m]);
+                if (shown < 6)
+                {
+                    string cur;
+                    string from = _curIp.TryGetValue(m, out cur) && IsIp(cur) ? cur : m.Name;
+                    plan.AppendLine("  " + m.DisplayName + "：" + from + " → " + map[m]);
+                }
                 shown++;
             }
             if (t.Count > 6) plan.AppendLine("  …等 " + t.Count + " 台");
@@ -800,7 +822,7 @@ namespace UwfTeacher
 
         // ------------------------------------------------------------ 自动检查 / 日志 / 状态
 
-        /// <summary>进页面自动查一遍在线状态（不锁输入区）。</summary>
+        /// <summary>进页面自动查一遍在线状态，顺带抓每台机器的当前IP（不锁输入区）。</summary>
         private void AutoCheck()
         {
             if (_runner != null && _runner.Running) return;
@@ -808,7 +830,7 @@ namespace UwfTeacher
             List<Machine> targets = new List<Machine>(_candidates);
             _runLabel = "检测中";
             ShowBusy("正在检查机器在线状态", "正在连接 " + targets.Count + " 台计算机。", targets.Count);
-            LogLine("自动检查在线状态：" + targets.Count + " 台。");
+            LogLine("自动检查在线状态与当前IP：" + targets.Count + " 台。");
             int online = 0;
             _runner = new FleetRunner(_alive);
             _runner.Parallelism = _settings.Parallel;
@@ -819,8 +841,23 @@ namespace UwfTeacher
                 m.StatusText = st.Ok ? "正常" : "失败";
                 m.LastError = st.Ok ? "" : st.Error;
                 m.LastSeen = DateTime.Now;
+                string ip = "";
+                if (st.Ok) ip = Remote.QueryIp(TargetFor(m));   // 离线 / 读不到都留空
+                lock (_curIpLock) _curIp[m] = ip;
             };
-            _runner.Completed = delegate(Machine m) { if (m.State != null && m.State.Ok) online++; };
+            _runner.Completed = delegate(Machine m)
+            {
+                if (m.State == null || !m.State.Ok) return;
+                online++;
+                string ip;
+                bool got = _curIp.TryGetValue(m, out ip) && ip.Length > 0;
+                TextBlock lb;
+                if (_curIpLabels.TryGetValue(m, out lb))
+                    lb.Text = m.Name + (got ? "  ·  当前IP " + ip : "  ·  当前IP 未知");
+                TextBox b;
+                // 新IP没填时用当前IP预填（是机器名连接的机器也能直接看到要改的地址）
+                if (got && _ipBoxes.TryGetValue(m, out b) && b.Text.Trim().Length == 0) b.Text = ip;
+            };
             _runner.Progress = delegate(int doneCount, int total) { UpdateBusy(doneCount, total, null); };
             _runner.Finished = delegate
             {
