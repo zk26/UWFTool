@@ -354,6 +354,7 @@ namespace UwfTeacher
                 faceGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 faceGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 _label = Text("", SizeBody, false, KText);
+                _label.TextTrimming = TextTrimming.CharacterEllipsis;   // 宽度按最长项固定，超长省略
                 Grid.SetColumn(_label, 0);
                 faceGrid.Children.Add(_label);
                 Path chev = Icon("chevron", KTextMut, 12);
@@ -429,6 +430,7 @@ namespace UwfTeacher
                         _list.Items.Add(Wrap(Text(show, SizeBody, false, KText)));
                     }
                     if (SelectedIndex >= _items.Length) SelectedIndex = _items.Length - 1;
+                    UpdateFaceMinWidth();
                     RefreshLabel();
                 }
             }
@@ -449,6 +451,29 @@ namespace UwfTeacher
             private void RefreshLabel()
             {
                 _label.Text = SelectedText;
+            }
+
+            /// <summary>
+            /// 框宽按最长条目固定（离屏 TextBlock 量宽 + padding + 箭头）：
+            /// 不然切换选项时框跟着文字伸缩，布局会跳动。
+            /// </summary>
+            private void UpdateFaceMinWidth()
+            {
+                double max = 0;
+                for (int i = 0; i < _items.Length; i++)
+                {
+                    string show = RenderItem != null ? RenderItem(i) : _items[i];
+                    TextBlock probe = new TextBlock
+                    {
+                        Text = show,
+                        FontSize = SizeBody,
+                        FontFamily = FontFamily
+                    };
+                    probe.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                    if (probe.DesiredSize.Width > max) max = probe.DesiredSize.Width;
+                }
+                if (_items.Length > 0)
+                    _face.MinWidth = Math.Ceiling(max) + 40;   // padding 18 + 箭头 18 + 边框与余量
             }
         }
     }

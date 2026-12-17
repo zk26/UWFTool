@@ -432,18 +432,23 @@ namespace UwfTeacher
             return i > 0 ? ip.Substring(0, i + 1) : "";
         }
 
-        /// <summary>掩码 → 前缀长度（255.255.255.0 → 24）；无效返回 -1。</summary>
+        /// <summary>掩码 → 前缀长度（255.255.255.0 → 24）；无效返回 -1。1 必须全在高位（出现 0 之后不能再出现 1）。</summary>
         private static int MaskToPrefix(string mask)
         {
             if (!IsIp(mask)) return -1;
             int bits = 0;
+            bool zeroSeen = false;
             foreach (string s in mask.Split('.'))
             {
                 int v = int.Parse(s);
                 for (int i = 7; i >= 0; i--)
                 {
-                    if ((v & (1 << i)) != 0) bits++;
-                    else if (bits > 0) return -1;   // 掩码必须连续（1 全在高位）
+                    if ((v & (1 << i)) != 0)
+                    {
+                        if (zeroSeen) return -1;   // 0 后面又出现 1：不是合法掩码
+                        bits++;
+                    }
+                    else zeroSeen = true;
                 }
             }
             return bits >= 1 && bits <= 32 ? bits : -1;
