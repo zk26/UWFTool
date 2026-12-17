@@ -3,18 +3,89 @@ name: Sync Release to Gitee
 on:
   release:
     types: [published]      # 发布 / 重新发布时触发
-  workflow_dispatch:        # 手动补历史版本
+  workflow_dispatch:        # 手动补同步
 
 jobs:
   sync:
     runs-on: ubuntu-latest
     steps:
       - name: Mirror release (title / notes / assets)
-        uses: trustedinster/sync-release-gitee@v1.3
-        with:
-          gitee_owner: ikee002
-          gitee_repo: ${{ github.event.repository.name }}
-          gitee_token: ${{ secrets.GITEE_TOKEN }}
-          github_owner: zk26
-          github_repo: ${{ github.event.repository.name }}
-          gitee_upload_retry_times: 3
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+          GITHUB_REPO: ${{ github.repository }}           # zk26/UWFTool
+          GITEE_OWNER: ikee002
+          GITEE_REPO: ${{ github.event.repository.name }} # UWFTool
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+
+          GH_API="repos/$GITHUB_REPO"
+          BASE="https://gitee.com/api/v5/repos/$GITEE_OWNER/$GITEE_REPO"
+
+          # ---- Gitee 现有 release：tag -> id（翻页取全，Gitee 列表默认每页只有 20 条）
+          declare -A GITEE_IDS
+          page=1
+          while : ; do
+            resp=$(curl -sf "$BASE/releases?access_token=$GITEE_TOKEN&per_page=100&page=$page")
+            n=$(jq 'length' <<<"$resp")
+            [ "$n" -eq 0 ] && break
+            while IFS=$'\t' read -r t i; do GITEE_IDS["$t"]="$i"; done < \
+              <(jq -r '.[] | [.tag_name, (.id|tostring)] | @tsv' <<<"$resp")
+            [ "$n" -lt 100 ] && break
+            page=$((page+1))
+          done
+          echo "Gitee 现有 release：${#GITEE_IDS[@]} 个"
+
+          # ---- 遍历 GitHub releases（旧 → 新）
+          mapfile -t RELS < <(gh api "$GH_API/releases?per_page=100" --paginate --slurp \
+            | jq -r 'add | sort_by(.created_at) | .[] | [.tag_name, (.id|tostring)] | @tsv')
+
+          for rel in "${RELS[@]}"; do
+            IFS=$'\t' read -r tag ghid <<<"$rel"
+            info=$(gh api "$GH_API/releases/$ghid")
+            name=$(jq -r '.name // .tag_name' <<<"$info")
+            body=$(jq -r '.body // ""' <<<"$info")
+
+            rid=""
+            if [ -z "${GITEE_IDS[$tag]:-}" ]; then
+              echo "创建 Gitee Release $tag"
+              payload=$(jq -n --arg tag "$tag" --arg name "$name" --arg body "$body" \
+                '{tag_name:$tag, name:$name, body:$body}')
+              rid=$(curl -sf -X POST -H "Content-Type: application/json" \
+                -d "$payload" "$BASE/releases?access_token=$GITEE_TOKEN" | jq -r '.id' || true)
+              if [ -z "$rid" ] || [ "$rid" = "null" ]; then
+                echo "  创建失败，跳过 $tag"
+                continue
+              fi
+            else
+              rid="${GITEE_IDS[$tag]}"
+              detail=$(curl -sf "$BASE/releases/$rid?access_token=$GITEE_TOKEN")
+              cur_name=$(jq -r '.name // ""' <<<"$detail")
+              cur_body=$(jq -r '.body // ""' <<<"$detail")
+              if [ "$cur_name" != "$name" ] || [ "$cur_body" != "$body" ]; then
+                echo "更新 $tag 的标题/说明"
+                payload=$(jq -n --arg tag "$tag" --arg name "$name" --arg body "$body" \
+                  '{tag_name:$tag, name:$name, body:$body}')
+                curl -sf -X PUT -H "Content-Type: application/json" \
+                  -d "$payload" "$BASE/releases/$rid?access_token=$GITEE_TOKEN" >/dev/null || true
+              fi
+            fi
+
+            # ---- 附件：跳过同名，上传缺失
+            have=$(curl -sf "$BASE/releases/$rid?access_token=$GITEE_TOKEN" \
+              | jq -r '.assets[]?.name' || true)
+            while IFS=$'\t' read -r aid aname; do
+              if grep -qxF "$aname" <<<"$have"; then
+                echo "  附件 $aname 已存在，跳过"
+                continue
+              fi
+              echo "  上传附件 $aname"
+              gh api -H "Accept: application/octet-stream" \
+                "$GH_API/releases/assets/$aid" > "$aname"
+              curl -sf -X POST \
+                "$BASE/releases/$rid/attach_files?access_token=$GITEE_TOKEN" \
+                -F "file=@$aname" >/dev/null
+              rm -f "$aname"
+            done < <(jq -r '.assets[] | [(.id|tostring), .name] | @tsv' <<<"$info")
+          done
+          echo "同步完成"
