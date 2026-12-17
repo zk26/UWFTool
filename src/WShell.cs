@@ -30,15 +30,15 @@ namespace UwfTeacher
         private bool _localLoaded;
         private bool _closed;
         public bool SuppressStartupRefresh;
-        public int PageCount { get { return 10; } }
+        public int PageCount { get { return 12; } }
 
         private static readonly string[] _pageNames =
         {
-            "机房总览", "机器清单", "母盘放行检查", "本机状态", "本机安装", "排除管理", "磁盘与缓存", "操作日志", "换壁纸", "创建快捷图标"
+            "机房总览", "机器清单", "母盘放行检查", "本机状态", "本机安装", "排除管理", "磁盘与缓存", "操作日志", "安装软件", "卸载软件", "换壁纸", "创建快捷图标"
         };
         private static readonly string[] _pageHints =
         {
-            "选中机器后直接批量操作：安装 / 卸载软件、暂停 / 恢复还原、重启",
+            "选中机器后直接批量操作：暂停 / 恢复还原、重启 / 关机",
             "添加 / 导入 / 扫描学生机，统一连接账号",
             "做母盘前检测 WMI / SMB 放行",
             "本机 UWF 状态与常用操作",
@@ -46,12 +46,14 @@ namespace UwfTeacher
             "文件、目录、注册表排除",
             "受保护卷与缓存设置",
             "操作记录与诊断",
+            "批量把软件装进学生机（关还原期间写入，重启后保留）",
+            "批量卸载学生机上已安装的程序",
             "把一张图片批量设为学生机桌面壁纸",
             "把学生机已安装程序或已有文件快捷到桌面"
         };
         private static readonly string[] _pageIcons =
         {
-            "monitor", "fleet", "shield", "home", "wrench", "gear", "database", "log", "image", "link"
+            "monitor", "fleet", "shield", "home", "wrench", "gear", "database", "log", "package", "trash", "image", "link"
         };
 
         // ------------------------------------------------------------------ UI 引用
@@ -295,6 +297,8 @@ namespace UwfTeacher
             top.Children.Add(GroupLabel("更多功能"));
             top.Children.Add(MakeNav(8));
             top.Children.Add(MakeNav(9));
+            top.Children.Add(MakeNav(10));
+            top.Children.Add(MakeNav(11));
 
             side.Children.Add(top);
 
@@ -577,7 +581,7 @@ namespace UwfTeacher
             _pageHost.SetValue(Grid.RowProperty, 1);
             content.Children.Add(_pageHost);
 
-            _pages = new Grid[10];
+            _pages = new Grid[12];
             _pages[0] = BuildFleetPage();
             _pages[1] = BuildInventoryPage();
             _pages[2] = BuildMasterCheckPage();
@@ -586,8 +590,10 @@ namespace UwfTeacher
             _pages[5] = BuildExclusionPage();
             _pages[6] = BuildVolumePage();
             _pages[7] = BuildLogPage();
-            _pages[8] = BuildWallpaperPage();
-            _pages[9] = BuildShortcutPage();
+            _pages[8] = BuildInstallFleetPage();
+            _pages[9] = BuildUninstallFleetPage();
+            _pages[10] = BuildWallpaperPage();
+            _pages[11] = BuildShortcutPage();
             for (int i = 0; i < _pages.Length; i++)
             {
                 _pages[i].Visibility = i == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -616,6 +622,7 @@ namespace UwfTeacher
                 ReloadState(false);
             }
             if (index == 1) RefreshInventory();
+            if (index >= 8 && index <= 11) RefreshFlowPages();
             if (index == 2)
             {
                 if (MasterAudit.HasFresh) ShowCachedMasterCheck();

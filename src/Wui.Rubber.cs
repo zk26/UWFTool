@@ -19,10 +19,13 @@ namespace UwfTeacher
 {
     public static class RubberSelect
     {
-        /// <summary>框选矩形装饰器：自绘半透明填充 + 1px 描边，Update 后强制重绘。</summary>
+        /// <summary>框选矩形装饰器：自绘半透明填充 + 1px 描边，Update 后强制重绘。
+        /// 颜色取主题强调色但大幅降透明度，与 Windows 桌面图标框选（淡蓝半透明）一致，不遮挡表格内容。</summary>
         private class BandAdorner : Adorner
         {
             public Rect Band = Rect.Empty;
+            private static Brush _fill, _stroke;
+            private static Color _src;
 
             public BandAdorner(UIElement adorned)
                 : base(adorned)
@@ -36,13 +39,27 @@ namespace UwfTeacher
                 InvalidateVisual();     // 不失效重绘就会留旧帧 → 残影
             }
 
+            private static void EnsureBrushes()
+            {
+                Brush accent = (Brush)Application.Current.TryFindResource(Wui.KAccent);
+                Color c = Color.FromRgb(0x4C, 0x8D, 0xF0);
+                if (accent is SolidColorBrush) c = ((SolidColorBrush)accent).Color;
+                if (_fill == null || _src != c)
+                {
+                    _src = c;
+                    _fill = new SolidColorBrush(Color.FromArgb(30, c.R, c.G, c.B));      // 填充 ~12% 透明度
+                    _fill.Freeze();
+                    _stroke = new SolidColorBrush(Color.FromArgb(130, c.R, c.G, c.B));   // 描边 ~50%
+                    _stroke.Freeze();
+                }
+            }
+
             protected override void OnRender(DrawingContext dc)
             {
                 if (Band.IsEmpty || Band.Width <= 0 || Band.Height <= 0) return;
-                Brush fill = (Brush)Application.Current.TryFindResource(Wui.KAccentSoft);
-                Brush stroke = (Brush)Application.Current.TryFindResource(Wui.KAccent);
-                if (fill != null) dc.DrawRectangle(fill, null, Band);
-                if (stroke != null) dc.DrawRectangle(null, new Pen(stroke, 1), Band);
+                EnsureBrushes();
+                dc.DrawRectangle(_fill, null, Band);
+                dc.DrawRectangle(null, new Pen(_stroke, 1), Band);
             }
         }
 

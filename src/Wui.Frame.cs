@@ -231,6 +231,12 @@ namespace UwfTeacher
             return Ask(owner, title, text, "确定", false, "取消");
         }
 
+        /// <summary>两个正面选项的二选一弹窗（如「现在重启 / 一会重启」）。关窗 / Esc 算取消（第二个选项）。</summary>
+        public static bool ConfirmChoice(Window owner, string title, string text, string okText, string cancelText)
+        {
+            return Ask(owner, title, text, okText, false, cancelText);
+        }
+
         public static bool ConfirmDanger(Window owner, string title, string text, string okText)
         {
             return Ask(owner, title, text, okText, true, "取消");
@@ -381,6 +387,7 @@ namespace UwfTeacher
                     if (_list.SelectedIndex >= 0)
                     {
                         SelectedIndex = _list.SelectedIndex;
+                        RefreshLabel();   // 选中后立刻刷新框上文字，否则一直显示旧项
                         ClosePopup();
                         Action h = SelectionChanged;
                         if (h != null) h();

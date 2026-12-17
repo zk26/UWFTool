@@ -719,6 +719,20 @@ namespace UwfTeacher
             pill.SetResourceReference(Border.BackgroundProperty, bgKey);
         }
 
+        /// <summary>旋转加载指示：一个持续旋转的圆环字符。挂在执行中的状态 Pill 里用。</summary>
+        public static TextBlock Spinner(double size, string fgKey)
+        {
+            TextBlock t = Text("◐", size, true, fgKey);
+            t.RenderTransformOrigin = new Point(0.5, 0.5);
+            RotateTransform rt = new RotateTransform();
+            t.RenderTransform = rt;
+            System.Windows.Media.Animation.DoubleAnimation spin =
+                new System.Windows.Media.Animation.DoubleAnimation(0, 360, new Duration(TimeSpan.FromMilliseconds(900)));
+            spin.RepeatBehavior = System.Windows.Media.Animation.RepeatBehavior.Forever;
+            rt.BeginAnimation(RotateTransform.AngleProperty, spin);
+            return t;
+        }
+
         public static ScrollViewer Scroll(FrameworkElement content)
         {
             ScrollViewer sv = new ScrollViewer();

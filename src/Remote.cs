@@ -1565,6 +1565,9 @@ namespace UwfTeacher
             // 图片用固定文件名：换一次覆盖一次，不往目标机堆垃圾文件
             //（壁纸注册表指向它，所以成功后保留图片，只清脚本）
             string imgName = "uwf_wallpaper" + ext;
+            // 转出的 BMP 用固定名并长期保留：注册表 Wallpaper 指向它，
+            // 删了重启桌面就黑；每次换壁纸覆盖，不会堆积
+            string bmpName = "uwf_wallpaper_set.bmp";
             string innerName = "wall_" + id + ".ps1";          // 计划任务里跑：真正改壁纸（用户会话）
             string outerPsName = "wall_" + id + ".outer.ps1";  // WMI 里跑：注册计划任务并等完成标记
             string runName = "wall_" + id + ".cmd";
@@ -1606,7 +1609,7 @@ namespace UwfTeacher
                     "$ErrorActionPreference='Stop'\r\n" +
                     "$done='" + dir + "\\" + doneName + "'\r\n" +
                     "$img='" + dir + "\\" + imgName + "'\r\n" +
-                    "$bmp='" + dir + "\\" + imgName.Replace('.', '_') + "_set.bmp'\r\n" +
+                    "$bmp='" + dir + "\\" + bmpName + "'\r\n" +
                     "try{\r\n" +
                     "if(-not (Test-Path $img)){ throw ('壁纸文件不存在：' + $img) }\r\n" +
                     "Set-ItemProperty -Path 'HKCU:\\Control Panel\\Desktop' -Name WallpaperStyle -Value '" + ws + "' -Type String\r\n" +
@@ -1734,15 +1737,9 @@ namespace UwfTeacher
             {
                 try { File.Delete(Path.Combine(root, f)); } catch { }
             }
-            // 设置用的 BMP 中转文件也清掉（SPI 已把图转存进 Windows 主题目录）
-            try
-            {
-                foreach (string f in Directory.GetFiles(root, "uwf_wallpaper*_set.bmp"))
-                {
-                    try { File.Delete(f); } catch { }
-                }
-            }
-            catch { }
+            // 注意：uwf_wallpaper_set.bmp 不能删——注册表 Wallpaper 指向它，
+            // SPI 只写注册表路径不复制文件；删了之后重启桌面就变黑。
+            // BMP 与源图都是固定名，每次换壁纸覆盖，不会堆积。
         }
 
         // ---------------------------------------------------------------- actions
@@ -1906,6 +1903,73 @@ namespace UwfTeacher
             a.WindowsInstaller = (flags & 2) != 0;
             if (parts.Length >= 7) a.Icon = parts[6].Trim();
             return a;
+        }
+
+        /// <summary>开始菜单快捷方式扫描结果：一个 .lnk 对应一条。</summary>
+        public class RemoteLinkInfo
+        {
+            public string Name = "";       // 显示名：.lnk 文件名（不带扩展名），如 "IDLE (Python 3.6 64-bit)"
+            public string LinkPath = "";   // .lnk 完整路径（诊断用）
+            public string TargetPath = ""; // 解析出的目标 exe
+            public string Args = "";       // 快捷方式自带的启动参数
+            public string WorkDir = "";    // 快捷方式自带的起始位置
+        }
+
+        /// <summary>
+        /// 扫目标机开始菜单里的全部程序快捷方式（公共 + 当前用户两处），用 WScript.Shell 解析出目标 exe。
+        /// 装一个 Python，除了主程序，IDLE / 命令行这类子工具也能列出来——注册表卸载表里没有它们。
+        /// </summary>
+        public static List<RemoteLinkInfo> ScanStartMenuLinks(RemoteTarget t, int timeoutMs, out string error)
+        {
+            error = "";
+            List<RemoteLinkInfo> list = new List<RemoteLinkInfo>();
+            UwfResult r = Exec(t, EncodedPowerShell(BuildScanLinksScript()), timeoutMs);
+            if (r.TimedOut)
+            {
+                error = "扫描超时（" + (timeoutMs / 1000) + " 秒）。";
+                return list;
+            }
+            if (r.ExitCode != 0 && r.All.Trim().Length == 0)
+            {
+                error = Wui.Short(r.All.Length > 0 ? r.All : "执行扫描脚本失败", 200);
+                return list;
+            }
+
+            // 公共开始菜单和用户开始菜单常有同一份 .lnk：同名去重，保留第一条
+            Dictionary<string, RemoteLinkInfo> byName = new Dictionary<string, RemoteLinkInfo>(StringComparer.OrdinalIgnoreCase);
+            foreach (string raw in r.All.Split('\n'))
+            {
+                string line = raw.Trim();
+                if (!line.StartsWith("LNK|")) continue;
+                string[] parts = line.Substring(4).Split('|');
+                if (parts.Length < 6) continue;
+                RemoteLinkInfo l = new RemoteLinkInfo();
+                l.Name = parts[0].Trim();
+                l.LinkPath = parts[1].Trim();
+                l.TargetPath = parts[2].Trim();
+                l.Args = parts[3].Trim();
+                l.WorkDir = parts[4].Trim();
+                if (l.Name.Length == 0 || l.TargetPath.Length == 0) continue;
+                if (!byName.ContainsKey(l.Name)) byName[l.Name] = l;
+            }
+            list.AddRange(byName.Values);
+            list.Sort(delegate(RemoteLinkInfo x, RemoteLinkInfo y) { return string.Compare(x.Name, y.Name, StringComparison.CurrentCultureIgnoreCase); });
+            return list;
+        }
+
+        private static string BuildScanLinksScript()
+        {
+            StringBuilder ps = new StringBuilder();
+            ps.AppendLine("$ErrorActionPreference='SilentlyContinue'");
+            ps.AppendLine("$sh=New-Object -ComObject WScript.Shell");
+            ps.AppendLine("$dirs=@(\"$env:ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\",");
+            ps.AppendLine("\"$env:APPDATA\\Microsoft\\Windows\\Start Menu\\Programs\")");
+            ps.AppendLine("Get-ChildItem -Path $dirs -Filter '*.lnk' -Recurse | ForEach-Object {");
+            ps.AppendLine("  $l=$sh.CreateShortcut($_.FullName); $t=[string]$l.TargetPath;");
+            ps.AppendLine("  if($t -and $t.ToLower().EndsWith('.exe') -and (Test-Path $t)){");
+            ps.AppendLine("    ('LNK|'+($_.BaseName -replace '\\|','/')+'|'+($_.FullName -replace '\\|','/')+'|'+($t -replace '\\|','/')+'|'+([string]$l.Arguments -replace '\\|','/')+'|'+([string]$l.WorkingDirectory -replace '\\|','/'))");
+            ps.AppendLine("  } }");
+            return ps.ToString();
         }
 
         /// <summary>
@@ -2142,6 +2206,7 @@ namespace UwfTeacher
         {
             public string LinkPath = "";    // 目标机上的 .lnk 完整路径，如 C:\Users\Public\Desktop\Foo.lnk
             public string TargetPath = "";
+            public string Arguments = "";   // 启动参数（如 IDLE：pythonw.exe 后面带的 idle.pyw 路径）
             public string WorkDir = "";
             public string IconPath = "";
             public string Description = "";
@@ -2166,6 +2231,7 @@ namespace UwfTeacher
                 sc = wsType.InvokeMember("CreateShortcut", System.Reflection.BindingFlags.InvokeMethod, null, ws, new object[] { tmp });
                 Type scType = sc.GetType();
                 scType.InvokeMember("TargetPath", System.Reflection.BindingFlags.SetProperty, null, sc, new object[] { s.TargetPath });
+                scType.InvokeMember("Arguments", System.Reflection.BindingFlags.SetProperty, null, sc, new object[] { s.Arguments ?? "" });
                 if (s.WorkDir.Length > 0) scType.InvokeMember("WorkingDirectory", System.Reflection.BindingFlags.SetProperty, null, sc, new object[] { s.WorkDir });
                 if (s.IconPath.Length > 0) scType.InvokeMember("IconLocation", System.Reflection.BindingFlags.SetProperty, null, sc, new object[] { s.IconPath });
                 if (s.Description.Length > 0) scType.InvokeMember("Description", System.Reflection.BindingFlags.SetProperty, null, sc, new object[] { s.Description });

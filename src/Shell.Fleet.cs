@@ -33,8 +33,7 @@ namespace UwfTeacher
         private StatCard _fsTotal, _fsProtected, _fsMaint, _fsPending, _fsError;
         private TextBlock _selCountLabel;
         private WinButton _btnDiscover, _btnRefreshFleet, _btnUwfFleet, _btnServiceFleet, _btnRestartFleet,
-                          _btnShutdownFleet, _btnCancelFleet, _btnMore, _btnPauseFleet, _btnResumeFleet,
-                          _btnInstallFleet, _btnUninstallFleet;
+                          _btnShutdownFleet, _btnCancelFleet, _btnMore, _btnPauseFleet, _btnResumeFleet;
 
         // 列宽：与表头/数据行共用（最后一列“说明”吃剩余宽度）。
         // 分组列加宽（网段名如“扫描 192.168.140.”能显示完整），上次操作列相应收窄
@@ -141,19 +140,9 @@ namespace UwfTeacher
             batchBtns.Children.Add(_selCountLabel);
             _btnPauseFleet = BatchBtn("暂停还原", delegate { StartAction("disable", "暂停还原"); });
             _btnResumeFleet = BatchBtn("恢复还原", delegate { StartAction("enable", "恢复还原"); });
-            _btnInstallFleet = BatchBtn("安装软件", delegate
-            {
-                if (CheckedMachines().Count == 0) { Wui.Message(this, "提示", "请先勾选要安装软件的计算机。"); return; }
-                OpenInstallWizard();
-            });
-            _btnUninstallFleet = BatchBtn("卸载软件", delegate
-            {
-                if (CheckedMachines().Count == 0) { Wui.Message(this, "提示", "请先勾选要卸载软件的计算机。"); return; }
-                OpenUninstallWizard();
-            });
             _btnRestartFleet = BatchBtn("重启", delegate { StartAction("restart", "重启"); });
             _btnShutdownFleet = BatchBtn("关机", delegate { StartAction("shutdown", "关机"); });
-            WinButton[] batchArr = { _btnPauseFleet, _btnResumeFleet, _btnInstallFleet, _btnUninstallFleet, _btnRestartFleet, _btnShutdownFleet };
+            WinButton[] batchArr = { _btnPauseFleet, _btnResumeFleet, _btnRestartFleet, _btnShutdownFleet };
             for (int i = 0; i < batchArr.Length; i++) batchBtns.Children.Add(batchArr[i]);
             batch.Children.Add(batchBtns);
 
@@ -1143,8 +1132,6 @@ namespace UwfTeacher
             _btnServiceFleet.IsEnabled = enabled;
             _btnPauseFleet.IsEnabled = enabled;
             _btnResumeFleet.IsEnabled = enabled;
-            _btnInstallFleet.IsEnabled = enabled;
-            _btnUninstallFleet.IsEnabled = enabled;
             _btnRestartFleet.IsEnabled = enabled;
             _btnShutdownFleet.IsEnabled = enabled;
             _btnMore.IsEnabled = enabled;
@@ -1214,7 +1201,7 @@ namespace UwfTeacher
                 MenuItemOf("在目标机执行命令…", delegate { BatchRunCommand(); }),
                 MenuItemOf("批量设置保护层（缓存）…", delegate { BatchSetOverlay(); }),
                 "-",
-                MenuItemOf("远程安装软件向导…", delegate { OpenInstallWizard(); }),
+                MenuItemOf("安装 / 卸载软件（更多功能）", delegate { SelectPage(8); }),
                 MenuItemOf("导出结果为 CSV…", delegate { ExportCsv(); }),
                 "-",
                 MenuItemOf("连接体检（勾选的机器）", delegate { DiagnoseChecked(); }),
@@ -1795,28 +1782,6 @@ namespace UwfTeacher
             }
         }
 
-        // 远程安装向导（WPF 版）：勾选了机器就只带勾选的进向导；一台没勾才带全量（且默认不预选）
-        private void OpenInstallWizard()
-        {
-            List<Machine> targets = CheckedMachines();
-            bool pre = targets.Count > 0;
-            if (!pre) targets = _fleet;
-            WInstallWizard dlg = new WInstallWizard(targets, _settings, TargetFor, pre);
-            Wui.Center(dlg, this);
-            dlg.ShowDialog();
-            RefreshFleet(false);
-        }
-
-        // 远程卸载向导（WPF 版）：与安装向导同样的勾选规则
-        private void OpenUninstallWizard()
-        {
-            List<Machine> targets = CheckedMachines();
-            bool pre = targets.Count > 0;
-            if (!pre) targets = _fleet;
-            WUninstallWizard dlg = new WUninstallWizard(targets, _settings, TargetFor, pre);
-            Wui.Center(dlg, this);
-            dlg.ShowDialog();
-            RefreshFleet(false);
-        }
+        // 安装 / 卸载软件已搬进「更多功能」页（更多功能 → 安装软件 / 卸载软件），流程面板直接嵌在页面里
     }
 }

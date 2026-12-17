@@ -10,13 +10,15 @@ using WinButton = System.Windows.Controls.Button;
 namespace UwfTeacher
 {
     // 「更多功能 / 换壁纸」：把教师机上的一张图片批量分发到学生机，
-    // 并在学生机已登录的桌面会话里立即生效（计划任务 + Interactive 令牌，见 Remote.SetWallpaper）。
+    // 并在学生机已登录的桌面会话里立即生效。6 阶段流程面板直接嵌在页面里
+    //（与安装/卸载同一套 WInstallWizard 流程），壁纸只在页面里选一次。
     public partial class WShell
     {
         private TextBox _wpPath;
         private Wui.Dropdown _wpStyle;
         private Image _wpPreview;
         private TextBlock _wpPreviewErr;
+        private WInstallWizard _wpFlow;
 
         private Grid BuildWallpaperPage()
         {
@@ -101,35 +103,13 @@ namespace UwfTeacher
             sBody.Children.Add(srow);
             AddCard(stack, src);
 
-            // ---------------- 目标机器卡
-            StackPanel tBody;
-            Border tgt = Wui.Card("目标机器", out tBody, null);
-            TextBlock tTip = Wui.Wrap(Wui.Text(
-            "点「分发壁纸」打开换壁纸向导，自动执行 6 个阶段：关闭还原 → 重启 → 等待在线 → 分发并设置壁纸 → 恢复还原 → 重启生效。" +
-            "对「机房总览」里勾选的机器执行；没有勾选就发给清单里的全部机器。壁纸在保护关闭期间写入磁盘，恢复还原后仍然保留。" +
-            "机器当前没登录桌面会失败，向导日志里会写明原因。",
-            Wui.SizeBody, false, Wui.KTextMut));
-            tTip.LineHeight = 20;
-            tTip.Margin = new Thickness(0, 0, 0, Wui.Space.Md);
-            tBody.Children.Add(tTip);
-            AddCard(stack, tgt);
-
-            // ---------------- 执行
-            Grid gorow = new Grid();
-            gorow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            gorow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            WinButton go = Wui.PrimaryButton("分发壁纸");
-            go.Padding = new Thickness(20, 7, 20, 8);
-            go.Click += delegate { ApplyWallpaper(); };
-            Grid.SetColumn(go, 0);
-            gorow.Children.Add(go);
-            TextBlock goHint = Wui.Text("", Wui.SizeTiny, false, Wui.KTextMut);
-            goHint.VerticalAlignment = VerticalAlignment.Center;
-            goHint.Margin = new Thickness(Wui.Space.Md, 0, 0, 0);
-            goHint.Text = "";
-            Grid.SetColumn(goHint, 1);
-            gorow.Children.Add(goHint);
-            stack.Children.Add(gorow);
+            // ---------------- 执行流程（6 阶段，与安装/卸载共用；壁纸用上面卡片里的选择）
+            _wpFlow = new WInstallWizard(this, _settings, TargetFor, true, false);
+            _wpFlow.WallpaperPathProvider = delegate { return _wpPath.Text; };
+            _wpFlow.WallpaperStyleProvider = delegate { return _wpStyle.SelectedIndex; };
+            // 流程执行期间：壁纸来源卡一起变灰，避免执行中改路径/适应方式
+            _wpFlow.RunningChanged = delegate(bool running) { src.IsEnabled = !running; };
+            stack.Children.Add(_wpFlow);   // 加整个向导控件（Body 已是它的逻辑子元素，不能重复挂到页面）
 
             if (_wpPath.Text.Trim().Length > 0) LoadWallpaperPreview(_wpPath.Text.Trim());
             return page;
@@ -149,6 +129,8 @@ namespace UwfTeacher
             if (ok != true) return;
             _wpPath.Text = dlg.FileName;
             LoadWallpaperPreview(dlg.FileName);
+            _settings.WallpaperPath = dlg.FileName;
+            SettingsStore.Save(_settings);
         }
 
         private void LoadWallpaperPreview(string path)
@@ -177,39 +159,6 @@ namespace UwfTeacher
                 _wpPreviewErr.Text = "这个文件不是 Windows 能显示的图片，换一张试试。";
                 _wpPreviewErr.Visibility = Visibility.Visible;
             }
-        }
-
-        private void ApplyWallpaper()
-        {
-            string img = _wpPath.Text.Trim();
-            if (img.Length == 0 || !File.Exists(img))
-            {
-                Wui.Message(this, "提示", "请先选择一张教师机上存在的图片文件。");
-                return;
-            }
-            string ext = (Path.GetExtension(img) ?? "").ToLowerInvariant();
-            if (ext != ".jpg" && ext != ".jpeg" && ext != ".png" && ext != ".bmp" && ext != ".gif")
-            {
-                Wui.Message(this, "提示", "只支持 jpg / png / bmp / gif 图片文件。");
-                return;
-            }
-
-            List<Machine> targets = CheckedMachines();
-            bool pre = targets.Count > 0;
-            if (!pre) targets = new List<Machine>(_fleet);
-            if (targets.Count == 0)
-            {
-                Wui.Message(this, "提示", "机器清单还是空的：请先到「机器清单」页添加学生机。");
-                return;
-            }
-
-            _settings.WallpaperPath = img;
-            SettingsStore.Save(_settings);
-
-            // 打开换壁纸向导（与安装向导同一套 6 阶段流程），预置图片和适应方式
-            WInstallWizard wiz = WInstallWizard.ForWallpaper(targets, _settings, TargetFor, pre, img, _wpStyle.SelectedIndex);
-            wiz.Owner = this;
-            wiz.ShowDialog();
         }
     }
 }

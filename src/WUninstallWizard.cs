@@ -11,13 +11,13 @@ using WinButton = System.Windows.Controls.Button;
 namespace UwfTeacher
 {
     /// <summary>
-    /// 远程卸载向导（WPF 版）：先扫描所选机器上已安装的程序（读卸载注册表，不碰 Win32_Product），
+    /// 远程卸载流程面板：先扫描所选机器上已安装的程序（读卸载注册表，不碰 Win32_Product），
     /// 勾选要卸载的程序后走与远程安装一致的流程：关闭保护 → 重启 → 等上线 → 远程卸载 → 恢复还原 → 重启生效。
-    /// 支持「已安装程序 / 便携版（目录）」双模式；业务流程与 WinForms 版一致。
+    /// 支持「已安装程序 / 便携版（目录）」双模式。原来是弹窗向导，现在嵌进「更多功能 / 卸载软件」页。
     /// </summary>
-    public class WUninstallWizard : Window
+    public class WUninstallWizard : Grid
     {
-        private readonly List<Machine> _candidates;
+        private readonly List<Machine> _candidates = new List<Machine>();
         private readonly AppSettings _settings;
         private readonly Func<Machine, RemoteTarget> _targetFactory;
 
@@ -56,18 +56,25 @@ namespace UwfTeacher
 
         private StepUi _s1, _s2, _s3, _s4, _s5, _s6;
         private FleetRunner _runner;
-        private WaitWindow _busy;
         private string _lastDone = "";
 
         private TextBlock _machineCount;
         private Border _busyPill;
         private WinButton _startButton, _cancelButton;
 
+        /// <summary>执行中的输入卡（目标机器 / 卸载目标）：变灰禁止修改。</summary>
+        private Border _inputCard1, _inputCard2;
+
         private bool _flowRunning;
         private bool _flowCancel;
         private int _stageBad;
         private bool _onlineReady;
         private int _onlineGuarded;
+        private bool _flowPortable;
+        private string _flowPortDir = "";
+
+        private StepUi _runningStep;   // 当前执行中的阶段：Pill 显示旋转指示 + 完成/总数
+        private int _runDone = -1, _runTotal;
 
         /// <summary>本轮流程里“本来就已经暂停还原”的机器：不用再关保护，也不用重启。</summary>
         private readonly HashSet<Machine> _alreadyOff = new HashSet<Machine>();
@@ -83,10 +90,59 @@ namespace UwfTeacher
         private bool _gone;
         private bool IsGone { get { return _gone; } }
 
-        protected override void OnClosed(EventArgs e)
+        private readonly Window _owner;
+
+        /// <summary>整个流程面板的内容（目标机器 / 卸载目标 / 执行阶段 / 进度 / 按钮），嵌进页面用。</summary>
+        public readonly StackPanel Body;
+
+        /// <summary>页面切换到本功能时刷新候选机器：带教师机总览里勾选的机器（没勾就带全部，默认不预选）。</summary>
+        public void SetCandidates(List<Machine> machines, bool preselectChecked)
         {
-            _gone = true;
-            base.OnClosed(e);
+            if (_runner != null && _runner.Running) return;
+            _candidates.Clear();
+            _candidates.AddRange(machines);
+            _checks.Clear();
+            _machineList.Children.Clear();
+            foreach (Machine m in _candidates)
+            {
+                CheckBox chk = Wui.Check("");
+                chk.IsChecked = preselectChecked;
+                chk.Checked += delegate { UpdateMachineCount(); RefreshStepState(); };
+                chk.Unchecked += delegate { UpdateMachineCount(); RefreshStepState(); };
+                _checks[m] = chk;
+                Grid row = new Grid();
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                chk.VerticalAlignment = VerticalAlignment.Center;
+                row.Children.Add(chk);
+                TextBlock nm = Wui.Text(m.Name, Wui.SizeBody, false, Wui.KText);
+                nm.VerticalAlignment = VerticalAlignment.Center;
+                nm.TextTrimming = TextTrimming.CharacterEllipsis;
+                nm.Margin = new Thickness(Wui.Space.Md, 0, 0, 0);
+                Grid.SetColumn(nm, 1);
+                row.Children.Add(nm);
+                Border wrap = new Border();
+                wrap.Padding = new Thickness(2, 3, 2, 3);
+                wrap.Child = row;
+                _machineList.Children.Add(wrap);
+            }
+            UpdateMachineCount();
+            RefreshStepState();
+        }
+
+        public WUninstallWizard(Window owner, AppSettings settings, Func<Machine, RemoteTarget> targetFactory)
+        {
+            _owner = owner;
+            _settings = settings;
+            _targetFactory = targetFactory;
+
+            // 嵌在页面里的流程面板：Body 由各卡片纵向排好，页面把它放进自己的滚动栈
+            // （页面栈已有横向边距，这里只留纵向间距）
+            Body = new StackPanel();
+            Body.Margin = new Thickness(0, 0, 0, Wui.Space.Md);
+            Children.Add(Wui.Scroll(Body));
+
+            BuildFlow(Body);
         }
 
         private RemoteTarget TargetFor(Machine m)
@@ -94,26 +150,8 @@ namespace UwfTeacher
             return _targetFactory(m);
         }
 
-        public WUninstallWizard(List<Machine> machines, AppSettings settings, Func<Machine, RemoteTarget> targetFactory, bool preselectAll)
+        private void BuildFlow(StackPanel body)
         {
-            _candidates = new List<Machine>(machines);
-            _settings = settings;
-            _targetFactory = targetFactory;
-            Title = "远程卸载向导";
-
-            Grid outer;
-            Wui.Frame(this, "远程卸载向导", out outer, 1000, 930, true, false);
-
-            // 内容整体滚动：内容超窗（小屏 / 分辨率低）时卸载目标/日志/按钮不再被裁出窗外
-            StackPanel body = new StackPanel();
-            body.Margin = new Thickness(Wui.Space.Xxl, Wui.Space.Md, Wui.Space.Xxl, Wui.Space.Md);
-            outer.Children.Add(Wui.Scroll(body));
-
-            TextBlock intro = Wui.Wrap(Wui.Text("先扫描已装程序并勾选要卸载的，点「开始卸载」自动执行 6 个阶段；执行中点「取消」会在当前阶段结束后停止。", Wui.SizeCap, false, Wui.KTextMut));
-            intro.LineHeight = 17;
-            intro.Margin = new Thickness(0, 0, 0, Wui.Space.Md);
-            body.Children.Add(intro);
-
             // ---------------- 目标机器卡
             StackPanel mcBody;
             Border mcCard = Wui.Card("目标机器", out mcBody, null);
@@ -155,39 +193,18 @@ namespace UwfTeacher
             mSv.Margin = new Thickness(0, Wui.Space.Sm, 0, 0);
             mSv.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
             mSv.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
-            _machineList = new UniformGrid { Columns = 2 };   // 机器多时两列铺开，列表可滚动
-            foreach (Machine m in _candidates)
-            {
-                CheckBox chk = Wui.Check("");
-                chk.IsChecked = preselectAll;   // 主窗勾了机器才默认全选，否则让用户自己挑
-                chk.Checked += delegate { UpdateMachineCount(); RefreshStepState(); };
-                chk.Unchecked += delegate { UpdateMachineCount(); RefreshStepState(); };
-                _checks[m] = chk;
-                Grid row = new Grid();
-                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                chk.VerticalAlignment = VerticalAlignment.Center;
-                row.Children.Add(chk);
-                TextBlock nm = Wui.Text(m.Name, Wui.SizeBody, false, Wui.KText);
-                nm.VerticalAlignment = VerticalAlignment.Center;
-                nm.TextTrimming = TextTrimming.CharacterEllipsis;
-                nm.Margin = new Thickness(Wui.Space.Md, 0, 0, 0);
-                Grid.SetColumn(nm, 1);
-                row.Children.Add(nm);
-                Border wrap = new Border();
-                wrap.Padding = new Thickness(2, 3, 2, 3);
-                wrap.Child = row;
-                _machineList.Children.Add(wrap);
-            }
+            _machineList = new UniformGrid { Columns = 2 };   // 机器多时两列铺开，列表可滚动；内容由 SetCandidates 填充
             Border mListCard = Wui.PanelCard(_machineList);
             mListCard.Padding = new Thickness(Wui.Space.Md, Wui.Space.Xs, Wui.Space.Md, Wui.Space.Xs);
             mSv.Content = mListCard;
             mcBody.Children.Add(mSv);
             body.Children.Add(mcCard);
+            _inputCard1 = mcCard;
 
             // ---------------- 已装程序 / 卸载目标卡
             StackPanel apBody;
             Border apCard = Wui.Card("卸载目标", out apBody, null);
+            _inputCard2 = apCard;
             BuildScanControls(apBody);
             body.Children.Add(apCard);
 
@@ -245,7 +262,7 @@ namespace UwfTeacher
             _cancelButton.Margin = new Thickness(Wui.Space.Lg, 0, 0, 0);
             _cancelButton.Click += delegate
             {
-                if (!_flowRunning) { Close(); return; }
+                if (!_flowRunning) { LogLine("当前没有正在执行的任务。"); return; }
                 _flowCancel = true;
                 if (_runner != null && _runner.Running) _runner.Cancel();
             };
@@ -279,7 +296,7 @@ namespace UwfTeacher
 
         private void _progressText0(Grid foot)
         {
-            TextBlock tip = Wui.Text("未开始时点「取消」直接关闭向导；执行中点「取消」会在当前阶段结束后停止。", Wui.SizeTiny, false, Wui.KTextMut2);
+            TextBlock tip = Wui.Text("执行中点「取消」会在当前阶段结束后停止。", Wui.SizeTiny, false, Wui.KTextMut2);
             tip.TextTrimming = TextTrimming.CharacterEllipsis;
             tip.VerticalAlignment = VerticalAlignment.Center;
             foot.Children.Add(tip);
@@ -525,7 +542,6 @@ namespace UwfTeacher
         private void Beat(string text)
         {
             SetProgressActivity(text);
-            if (_busy != null) _busy.SetProgress(-1, -1, text);
         }
 
         private static string FmtDur(int seconds)
@@ -547,6 +563,8 @@ namespace UwfTeacher
             }
             if (step.Pill != null)
             {
+                TextBlock t = step.Pill.Tag as TextBlock;
+                if (t != null && !(step.Pill.Child is TextBlock)) step.Pill.Child = t;   // 撤掉旋转指示
                 string pillText;
                 if (colorKey == Wui.KAccent) pillText = "执行中";
                 else if (colorKey == Wui.KGreen) pillText = "完成";
@@ -569,6 +587,46 @@ namespace UwfTeacher
             step.Detail.SetResourceReference(TextBlock.ForegroundProperty, colorKey == Wui.KTextMut ? Wui.KTextMut2 : colorKey);
         }
 
+        /// <summary>阶段进入执行态：Pill 变成 [◐旋转][执行中 d / t]，明细行显示提示文字。</summary>
+        private void SetStatusRunning(StepUi step, string detailText)
+        {
+            if (step != null && step.Pill != null)
+            {
+                TextBlock t = step.Pill.Tag as TextBlock;
+                if (t != null)
+                {
+                    TextBlock sp = Wui.Spinner(Wui.SizeCap, Wui.KAccent);
+                    sp.Margin = new Thickness(0, 0, 5, 0);
+                    StackPanel p = Wui.HStack();
+                    p.Children.Add(sp);
+                    p.Children.Add(t);
+                    step.Pill.Child = p;
+                }
+                _runningStep = step;
+                _runDone = -1;
+                _runTotal = 0;
+                RefreshRunningPill();
+            }
+            if (step != null && step.Detail != null && detailText != null) SetDetailOnly(step, detailText, Wui.KAccent);
+        }
+
+        /// <summary>刷新执行中的 Pill 文本（阶段行 + 顶部进度条）。</summary>
+        private void RefreshRunningPill()
+        {
+            bool hasCount = _runDone >= 0 && _runTotal > 0;
+            string txt = hasCount ? "执行中 " + _runDone + " / " + _runTotal : "执行中…";
+            if (_busyPill != null) Wui.PillSet(_busyPill, txt, Wui.KAmber, Wui.KAmberSoft);
+            if (_runningStep != null)
+            {
+                TextBlock t = _runningStep.Pill.Tag as TextBlock;
+                if (t != null)
+                {
+                    t.Text = txt;
+                    t.SetResourceReference(TextBlock.ForegroundProperty, Wui.KAccent);
+                }
+            }
+        }
+
         // ---------------------------------------------------------------- 自动流程
 
         private void StartFlow()
@@ -576,7 +634,7 @@ namespace UwfTeacher
             if (_flowRunning) return;
             if (_runner != null && _runner.Running) return;
             List<Machine> targets = Checked();
-            if (targets.Count == 0) { Wui.Message(this, "提示", "请先勾选计算机。"); return; }
+            if (targets.Count == 0) { Wui.Message(_owner, "提示", "请先勾选计算机。"); return; }
 
             bool portable = _modePort.IsChecked == true;
             string portDir = "";
@@ -586,12 +644,12 @@ namespace UwfTeacher
                 portDir = (_portDir.Text ?? "").Trim().TrimEnd('\\', '/');
                 if (portDir.Length == 0)
                 {
-                    Wui.Message(this, "提示", "请填写学生机上的便携版目录完整路径（如 D:\\绿色软件\\XXX）。");
+                    Wui.Message(_owner, "提示", "请填写学生机上的便携版目录完整路径（如 D:\\绿色软件\\XXX）。");
                     return;
                 }
                 if (!LooksLikeAbsolutePath(portDir))
                 {
-                    Wui.Message(this, "提示", "目录必须填写学生机上的完整绝对路径：含盘符（如 D:\\绿色软件\\XXX）或以 \\\\ 开头的 UNC 路径。");
+                    Wui.Message(_owner, "提示", "目录必须填写学生机上的完整绝对路径：含盘符（如 D:\\绿色软件\\XXX）或以 \\\\ 开头的 UNC 路径。");
                     return;
                 }
                 if (!ConfirmPortableFlow(targets, portDir)) return;
@@ -599,42 +657,110 @@ namespace UwfTeacher
             else
             {
                 chosen = SelectedApps();
-                if (!_scanned || chosen.Count == 0) { Wui.Message(this, "提示", "请先扫描并勾选要卸载的程序。"); return; }
+                if (!_scanned || chosen.Count == 0) { Wui.Message(_owner, "提示", "请先扫描并勾选要卸载的程序。"); return; }
                 if (!ConfirmFlow(targets, chosen)) return;
             }
 
             _flowRunning = true;
             _flowCancel = false;
+            _flowPortable = portable;
+            _flowPortDir = portDir;
             lock (_alreadyOffLock) _alreadyOff.Clear();
             SetButtons(false);
             ResetStages();
 
-            RunStep("暂停还原", delegate(Machine m) { return EnsureProtectionOff(m); }, _s1);
-            if (!StagePassed(_s1, "暂停还原")) { EndFlow(); return; }
+            // 异步流程链：每个阶段跑完在回调里判断成败，再续接下一阶段（不再用模态弹窗阻塞）
+            Stage1();
+        }
 
-            RunStep("重启", delegate(Machine m) { return RestartUnlessAlreadyOff(m); }, _s2);
-            if (!StagePassed(_s2, "重启")) { EndFlow(); return; }
-
-            if (!WaitOnlineStage()) { EndFlow(); return; }
-
-            if (portable)
+        private void Stage1()
+        {
+            RunStep("暂停还原", delegate(Machine m) { return EnsureProtectionOff(m); }, _s1, delegate
             {
-                DoPortableUninstall(targets, portDir);
-                if (!StagePassed(_s4, "删除便携版目录")) { EndFlow(); return; }
+                if (!StagePassed(_s1, "暂停还原")) { EndFlow(); return; }
+                Stage2();
+            });
+        }
+
+        private void Stage2()
+        {
+            RunStep("重启", delegate(Machine m) { return RestartUnlessAlreadyOff(m); }, _s2, delegate
+            {
+                if (!StagePassed(_s2, "重启")) { EndFlow(); return; }
+                WaitOnlineStage(delegate(bool onlineOk)
+                {
+                    if (!onlineOk) { EndFlow(); return; }
+                    Stage4();
+                });
+            });
+        }
+
+        private void Stage4()
+        {
+            if (_flowPortable)
+            {
+                DoPortableUninstall(FlowTargets(), _flowPortDir, delegate
+                {
+                    if (!StagePassed(_s4, "删除便携版目录")) { EndFlow(); return; }
+                    Stage5();
+                });
             }
             else
             {
-                DoUninstall();
-                if (!StagePassed(_s4, "远程卸载")) { EndFlow(); return; }
+                DoUninstall(delegate
+                {
+                    if (!StagePassed(_s4, "远程卸载")) { EndFlow(); return; }
+                    Stage5();
+                });
             }
+        }
 
-            RunStep("恢复还原", delegate(Machine m) { return Remote.Action(TargetFor(m), "enable", m.State); }, _s5);
-            if (!StagePassed(_s5, "恢复还原")) { EndFlow(); return; }
+        private void Stage5()
+        {
+            RunStep("恢复还原", delegate(Machine m) { return Remote.Action(TargetFor(m), "enable", m.State); }, _s5, delegate
+            {
+                if (!StagePassed(_s5, "恢复还原")) { EndFlow(); return; }
 
-            RunStep("重启生效", delegate(Machine m) { return Remote.Action(TargetFor(m), "restart", m.State); }, _s6);
-            if (!StagePassed(_s6, "重启生效")) { EndFlow(); return; }
+                // 恢复还原已排队：问老师现在就重启还是先保持关闭继续干别的活
+                if (!AskRestartNow()) { DeferRestart(); return; }
 
+                RunStep("重启生效", delegate(Machine m) { return Remote.Action(TargetFor(m), "restart", m.State); }, _s6, delegate
+                {
+                    if (!StagePassed(_s6, "重启生效")) { EndFlow(); return; }
+                    EndFlow();
+                });
+            });
+        }
+
+        private List<Machine> FlowTargets()
+        {
+            List<Machine> targets = Checked();
+            return targets.Count > 0 ? targets : _candidates;
+        }
+
+        /// <summary>恢复还原排队完成后：现在重启生效，还是先不重启（保护保持关闭，稍后机房总览统一重启）。</summary>
+        private bool AskRestartNow()
+        {
+            return Wui.ConfirmChoice(_owner, "重启生效",
+                "恢复还原已排队（重新开启保护），但还没重启。\r\n\r\n" +
+                "「现在重启」：立即重启这些机器，保护马上恢复。\r\n" +
+                "「一会重启」：先不重启，保护保持关闭——可以继续换壁纸 / 创建快捷方式 / 装 / 卸软件，" +
+                "它们检测到保护已关会自动跳过前几步；全部做完后到「机房总览」点「重启」统一生效。",
+                "现在重启", "一会重启");
+        }
+
+        /// <summary>「一会重启」：跳过第 6 阶段，保持保护关闭，稍后在机房总览重启。</summary>
+        private void DeferRestart()
+        {
+            SetStatus(_s6, "已跳过（稍后重启生效）", Wui.KAmber);
+            LogLine("已选择「一会重启」：恢复还原已排队，改动不会丢；期间可继续其他批量操作（会自动跳过关保护）。" +
+                    "全部做完后到「机房总览」点「重启」统一生效。");
             EndFlow();
+            Wui.Message(_owner, "流程完成（未重启）",
+                "保护恢复已排队，但还没有重启生效。\r\n\r\n" +
+                "· 可以继续换壁纸 / 创建快捷方式 / 安装 / 卸载软件——会自动跳过「关保护」和「重启」阶段。\r\n" +
+                "· 全部做完后到「机房总览」点「重启」，保护自动恢复。\r\n" +
+                "· 注意：不重启期间学生机上的改动会永久保存。");
         }
 
         /// <summary>
@@ -701,7 +827,7 @@ namespace UwfTeacher
             }
             if (_stageBad > 0)
             {
-                Wui.Message(this, "流程已停止",
+                Wui.Message(_owner, "流程已停止",
                     "「" + title + "」阶段有 " + _stageBad + " 台失败，自动流程已停止。\r\n\r\n" +
                     "详情见日志；处理后可以重新点「开始卸载」。");
                 return false;
@@ -709,50 +835,65 @@ namespace UwfTeacher
             return true;
         }
 
-        private bool WaitOnlineStage()
+        private void WaitOnlineStage(Action<bool> done)
         {
-            for (int attempt = 1; attempt <= 20; attempt++)
+            WaitOnlineAttempt(1, done);
+        }
+
+        private void WaitOnlineAttempt(int attempt, Action<bool> done)
+        {
+            _onlineReady = false;
+            _onlineGuarded = 0;
+            CheckOnline(false, delegate
             {
-                _onlineReady = false;
-                _onlineGuarded = 0;
-                CheckOnline(false);
-                if (IsGone) return false;
-                if (HandleBusyCancelled("检测在线状态", _s3)) return false;
-                if (_flowCancel) { SetStatus(_s3, "已取消", Wui.KAmber); return false; }
-                if (_onlineReady) return true;
+                if (IsGone) { done(false); return; }
+                if (_flowCancel) { SetStatus(_s3, "已取消", Wui.KAmber); done(false); return; }
+                if (_onlineReady) { done(true); return; }
                 if (_onlineGuarded > 0)
                 {
                     SetStatus(_s3, "仍有 " + _onlineGuarded + " 台在保护，已停止", Wui.KAmber);
-                    return false;
+                    done(false);
+                    return;
                 }
                 if (attempt == 20)
                 {
                     SetStatus(_s3, "等待超时，已停止", Wui.KAmber);
-                    Wui.Message(this, "等在线超时",
+                    Wui.Message(_owner, "等在线超时",
                         "等待机器上线超时：多轮检测后仍未全部在线，自动流程已停止。\r\n\r\n" +
                         "请确认这些机器已开机、网络可达后，重新点「开始卸载」。");
-                    return false;
+                    done(false);
+                    return;
                 }
                 SetStatus(_s3, "还有机器未上线，20 秒后自动重试（第 " + attempt + " / 20 次）", Wui.KAccent);
-                if (!SleepCancellable(20))
+                SleepCancellable(20, delegate
                 {
-                    if (!IsGone) SetStatus(_s3, "已取消", Wui.KAmber);
-                    return false;
-                }
-            }
-            return false;
+                    if (_flowCancel || IsGone)
+                    {
+                        if (!IsGone) SetStatus(_s3, "已取消", Wui.KAmber);
+                        done(false);
+                        return;
+                    }
+                    WaitOnlineAttempt(attempt + 1, done);
+                });
+            });
         }
 
-        /// <summary>流程阶段之间的可取消等待（每 0.5 秒检查一次取消标记；WPF 用空 Dispatcher 帧泵消息保持界面响应）。</summary>
-        private bool SleepCancellable(int seconds)
+        /// <summary>流程阶段之间的可取消等待：DispatcherTimer 每 0.5 秒检查一次取消标记，到点回调（不阻塞界面）。</summary>
+        private void SleepCancellable(int seconds, Action done)
         {
-            for (int i = 0; i < seconds * 2; i++)
+            int ticks = Math.Max(1, seconds * 2);
+            DispatcherTimer timer = new DispatcherTimer();
+            timer.Interval = TimeSpan.FromMilliseconds(500);
+            timer.Tick += delegate
             {
-                if (_flowCancel || IsGone) return false;
-                System.Threading.Thread.Sleep(500);
-                Dispatcher.CurrentDispatcher.Invoke(DispatcherPriority.Background, new Action(delegate { }));
-            }
-            return !_flowCancel && !IsGone;
+                ticks--;
+                if (ticks <= 0 || _flowCancel || IsGone)
+                {
+                    timer.Stop();
+                    if (done != null) done();
+                }
+            };
+            timer.Start();
         }
 
         private void EndFlow()
@@ -778,7 +919,7 @@ namespace UwfTeacher
         {
             if (_runner != null && _runner.Running) return;
             List<Machine> targets = Checked();
-            if (targets.Count == 0) { Wui.Message(this, "提示", "请先勾选计算机。"); return; }
+            if (targets.Count == 0) { Wui.Message(_owner, "提示", "请先勾选计算机。"); return; }
 
             SetButtons(false);
             _scanStatus.Text = "扫描中…";
@@ -828,8 +969,6 @@ namespace UwfTeacher
                 CloseBusy();
             };
             _runner.Start(targets);
-            WaitBusy();
-            HandleBusyCancelled("扫描已安装程序", null);
         }
 
         private void AggregateApps()
@@ -945,27 +1084,25 @@ namespace UwfTeacher
         }
 
         // ---------------------------------------------------------------- busy
+        // 执行不再弹模态等待窗：进度直接显示在阶段行（旋转指示 + 完成/总数）和顶部进度条上。
 
         private void ShowBusy(string title, string text, int total)
         {
-            CloseBusy();
             SetBusyPill(true);
-            _busy = new WaitWindow(title, text, total, delegate { if (_runner != null) _runner.Cancel(); });
-            Wui.Center(_busy, this);
+            if (text != null) SetProgressActivity(text);
         }
 
         private void UpdateBusy(int done, int total, string text)
         {
-            if (_busy != null) _busy.SetProgress(done, total, text);
+            if (done >= 0 && total > 0) { _runDone = done; _runTotal = total; }
+            if (text != null) SetProgressActivity(text);
+            RefreshRunningPill();
         }
 
         private void CloseBusy()
         {
             SetBusyPill(false);
-            if (_busy == null) return;
-            WaitWindow b = _busy;
-            _busy = null;
-            b.CloseFromOwner();
+            _runningStep = null;
         }
 
         private void SetBusyPill(bool running)
@@ -973,14 +1110,6 @@ namespace UwfTeacher
             if (_busyPill == null) return;
             if (running) Wui.PillSet(_busyPill, "执行中…", Wui.KAmber, Wui.KAmberSoft);
             else Wui.PillSet(_busyPill, "空闲", Wui.KTextMut, Wui.KCardSub);
-        }
-
-        private void WaitBusy()
-        {
-            if (_busy == null) return;
-            WaitWindow b = _busy;
-            b.ShowDialog();
-            _busy = null;
         }
 
         private bool HandleBusyCancelled(string what, StepUi step)
@@ -994,16 +1123,16 @@ namespace UwfTeacher
 
         // ---------------------------------------------------------------- steps
 
-        private void RunStep(string title, Func<Machine, UwfResult> action, StepUi step)
+        private void RunStep(string title, Func<Machine, UwfResult> action, StepUi step, Action done)
         {
             if (_runner != null && _runner.Running) return;
             List<Machine> targets = Checked();
-            if (targets.Count == 0) { Wui.Message(this, "提示", "请先勾选计算机。"); return; }
+            if (targets.Count == 0) { Wui.Message(_owner, "提示", "请先勾选计算机。"); if (done != null) done(); return; }
 
-            SetStatus(step, "执行中…", Wui.KAccent);
+            SetStatusRunning(step, null);
             SetButtons(false);
             LogLine("开始" + title + "：" + targets.Count + " 台。");
-            ShowBusy(title, "正在对 " + targets.Count + " 台计算机执行「" + title + "」，请等待，不要重复点击。", targets.Count);
+            ShowBusy(title, "正在对 " + targets.Count + " 台计算机执行「" + title + "」。", targets.Count);
 
             int ok = 0, bad = 0;
             _runner = new FleetRunner(delegate { return !IsGone; });
@@ -1037,9 +1166,9 @@ namespace UwfTeacher
                 if (m.LastError.Length == 0) { ok++; LogLine("  √ " + m.Name + "：" + title + " 已提交"); }
                 else { bad++; LogLine("  × " + m.Name + "：" + m.LastError); }
             };
-            _runner.Progress = delegate(int done, int total)
+            _runner.Progress = delegate(int doneCount, int total)
             {
-                UpdateBusy(done, total, null);
+                UpdateBusy(doneCount, total, null);
             };
             _runner.Finished = delegate
             {
@@ -1054,20 +1183,20 @@ namespace UwfTeacher
                 _lastDone = title;
                 RefreshStepState();
                 CloseBusy();
+                if (done != null) done();
             };
             _runner.Start(targets);
-            WaitBusy();
-            HandleBusyCancelled(title, step);
         }
 
-        private void CheckOnline(bool quiet)
+        private void CheckOnline(bool quiet, Action done)
         {
             if (_runner != null && _runner.Running) return;
             List<Machine> targets = Checked();
             if (targets.Count == 0) targets = _candidates;
             if (targets.Count == 0)
             {
-                if (!quiet) Wui.Message(this, "提示", "请先勾选计算机。");
+                if (!quiet) Wui.Message(_owner, "提示", "请先勾选计算机。");
+                if (done != null) done();
                 return;
             }
 
@@ -1113,9 +1242,9 @@ namespace UwfTeacher
                     if (!quiet) LogLine("  … " + m.Name + " 还连不上");
                 }
             };
-            _runner.Progress = delegate(int done, int total)
+            _runner.Progress = delegate(int doneCount, int total)
             {
-                UpdateBusy(done, total, null);
+                UpdateBusy(doneCount, total, null);
             };
             _runner.Finished = delegate
             {
@@ -1136,24 +1265,22 @@ namespace UwfTeacher
                     LogLine("还没上线的机器：自动流程每 20 秒重试一次；长时间不在线就检查它是否停在登录界面或网络没通。");
                 RefreshStepState();
                 CloseBusy();
+                if (!quiet && guarded > 0)
+                {
+                    Wui.Message(_owner, "UWF 保护还没关闭",
+                        "有 " + guarded + " 台机器在线，但仍在 UWF 保护状态 —— 说明“关闭保护”还没真正生效（通常是重启没成功，比如有程序阻止了重启）。\r\n\r\n" +
+                        "保护状态下卸载：卸载内容只写进 UWF 缓存，重启后软件原样回来。\r\n\r\n" +
+                        "请重启这些机器，等它们真的重启后再重新开始卸载。");
+                }
+                if (done != null) done();
             };
             _runner.Start(targets);
-            WaitBusy();
-            if (HandleBusyCancelled("检测在线状态", _s3)) return;
-
-            if (!quiet && guarded > 0)
-            {
-                Wui.Message(this, "UWF 保护还没关闭",
-                    "有 " + guarded + " 台机器在线，但仍在 UWF 保护状态 —— 说明“关闭保护”还没真正生效（通常是重启没成功，比如有程序阻止了重启）。\r\n\r\n" +
-                    "保护状态下卸载：卸载内容只写进 UWF 缓存，重启后软件原样回来。\r\n\r\n" +
-                    "请重启这些机器，等它们真的重启后再重新开始卸载。");
-            }
         }
 
         private void AutoCheckState()
         {
             if (_runner != null && _runner.Running) return;
-            CheckOnline(true);
+            CheckOnline(true, null);
         }
 
         private void RefreshStepState()
@@ -1234,19 +1361,19 @@ namespace UwfTeacher
             return "仍在 UWF 保护状态（还没关闭保护），已跳过卸载。请先关闭保护并等机器真的重启。";
         }
 
-        private void DoUninstall()
+        private void DoUninstall(Action done)
         {
             if (_runner != null && _runner.Running) return;
             List<Machine> targets = Checked();
-            if (targets.Count == 0) { Wui.Message(this, "提示", "请先勾选计算机。"); return; }
+            if (targets.Count == 0) { Wui.Message(_owner, "提示", "请先勾选计算机。"); if (done != null) done(); return; }
             List<AppEntry> chosen = SelectedApps();
-            if (chosen.Count == 0) { Wui.Message(this, "提示", "请先扫描并勾选要卸载的程序。"); return; }
+            if (chosen.Count == 0) { Wui.Message(_owner, "提示", "请先扫描并勾选要卸载的程序。"); if (done != null) done(); return; }
 
             StringBuilder names = new StringBuilder();
             for (int i = 0; i < chosen.Count && i < 8; i++) names.Append(i > 0 ? "、" : "").Append(chosen[i].Name);
             if (chosen.Count > 8) names.Append(" 等 " + chosen.Count + " 个");
 
-            SetStatus(_s4, "卸载中…", Wui.KAccent);
+            SetStatusRunning(_s4, "卸载中…");
             SetButtons(false);
             BeginProgress("准备卸载 " + chosen.Count + " 个程序");
             LogLine("开始远程卸载：" + names + " → " + targets.Count + " 台。");
@@ -1362,17 +1489,16 @@ namespace UwfTeacher
                 _lastDone = "卸载";
                 RefreshStepState();
                 CloseBusy();
+                if (done != null) done();
             };
             _runner.Start(targets);
-            WaitBusy();
-            HandleBusyCancelled("远程卸载", _s4);
         }
 
         /// <summary>阶段 4（便携版模式）：逐台删除学生机上的便携版目录（rd /s /q，不可恢复），
         /// 并尽力删除安装向导创建的公共桌面同名快捷方式（删除失败不影响阶段成败）。</summary>
-        private void DoPortableUninstall(List<Machine> targets, string dir)
+        private void DoPortableUninstall(List<Machine> targets, string dir, Action done)
         {
-            SetStatus(_s4, "删除中…", Wui.KAccent);
+            SetStatusRunning(_s4, "删除中…");
             SetButtons(false);
             BeginProgress("准备删除便携版目录");
             LogLine("开始卸载便携版：" + dir + " → " + targets.Count + " 台。");
@@ -1450,10 +1576,9 @@ namespace UwfTeacher
                 _lastDone = "卸载";
                 RefreshStepState();
                 CloseBusy();
+                if (done != null) done();
             };
             _runner.Start(targets);
-            WaitBusy();
-            HandleBusyCancelled("删除便携版目录", _s4);
         }
 
         private static bool NotFoundOutput(string all)
@@ -1478,7 +1603,7 @@ namespace UwfTeacher
             for (int i = 0; i < chosen.Count && i < 8; i++) names.Append(i > 0 ? "、" : "").Append(chosen[i].Name);
             if (chosen.Count > 8) names.Append(" 等 " + chosen.Count + " 个");
 
-            return Wui.Confirm(this, "开始远程卸载",
+            return Wui.Confirm(_owner, "开始远程卸载",
                 "将对 " + targets.Count + " 台机器自动依次执行 6 个阶段。\r\n\r\n" +
                 "① 关还原：将给 " + targets.Count + " 台机器排队“关闭 UWF 保护”，重启后系统暂时不再还原，这时才能把软件真正卸掉。\r\n" +
                 "卸完必须执行“恢复还原”，否则这些机器会一直不还原。\r\n\r\n" +
@@ -1496,7 +1621,7 @@ namespace UwfTeacher
 
         private bool ConfirmPortableFlow(List<Machine> targets, string dir)
         {
-            return Wui.Confirm(this, "开始卸载便携版",
+            return Wui.Confirm(_owner, "开始卸载便携版",
                 "将对 " + targets.Count + " 台机器自动依次执行 6 个阶段。\r\n\r\n" +
                 "① 关还原：将给 " + targets.Count + " 台机器排队“关闭 UWF 保护”，重启后系统暂时不再还原，这时才能把目录真正删掉。\r\n" +
                 "卸完必须执行“恢复还原”，否则这些机器会一直不还原。\r\n\r\n" +
@@ -1541,22 +1666,9 @@ namespace UwfTeacher
         private void SetButtons(bool enabled)
         {
             if (_startButton != null) _startButton.IsEnabled = enabled;
-            if (_scanButton != null) _scanButton.IsEnabled = enabled;
-            foreach (KeyValuePair<Machine, CheckBox> kv in _checks) kv.Value.IsEnabled = enabled;
-        }
-
-        protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
-        {
-            if (_runner != null && _runner.Running)
-            {
-                if (!Wui.Confirm(this, "关闭向导", "还有任务在执行，确定关闭吗？"))
-                {
-                    e.Cancel = true;
-                    return;
-                }
-                _runner.Cancel();
-            }
-            base.OnClosing(e);
+            // 执行期间整张输入卡变灰：机器勾选、卸载目标设置都不能改
+            if (_inputCard1 != null) _inputCard1.IsEnabled = enabled;
+            if (_inputCard2 != null) _inputCard2.IsEnabled = enabled;
         }
     }
 }
