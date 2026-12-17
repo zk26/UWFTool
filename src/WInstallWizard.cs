@@ -1155,6 +1155,7 @@ namespace UwfTeacher
 
         private StepUi _runningStep;   // 当前执行中的阶段：Pill 显示旋转指示 + 完成/总数
         private int _runDone = -1, _runTotal;
+        private string _runLabel = "执行中";   // 顶部胶囊的前缀文字（执行中 / 检测中）
 
         /// <summary>阶段进入执行态：Pill 变成 [◐旋转][执行中 0/N]。</summary>
         private void SetStatusRunning(StepUi step)
@@ -1162,6 +1163,8 @@ namespace UwfTeacher
             if (step == null || step.Pill == null) return;
             TextBlock t = step.Pill.Tag as TextBlock;
             if (t == null) return;
+            // t 此刻还是 Pill 的直接子元素，必须先断开再挂进 HStack，否则报“已是另一个元素的逻辑子元素”
+            step.Pill.Child = null;
             TextBlock sp = Wui.Spinner(Wui.SizeCap, Wui.KAccent);
             sp.Margin = new Thickness(0, 0, 5, 0);
             StackPanel p = Wui.HStack();
@@ -1171,6 +1174,7 @@ namespace UwfTeacher
             _runningStep = step;
             _runDone = -1;
             _runTotal = 0;
+            _runLabel = "执行中";
             RefreshRunningPill();
         }
 
@@ -1178,7 +1182,7 @@ namespace UwfTeacher
         private void RefreshRunningPill()
         {
             bool hasCount = _runDone >= 0 && _runTotal > 0;
-            string txt = hasCount ? "执行中 " + _runDone + " / " + _runTotal : "执行中…";
+            string txt = hasCount ? _runLabel + " " + _runDone + " / " + _runTotal : _runLabel + "…";
             if (_busyPill != null) Wui.PillSet(_busyPill, txt, Wui.KAmber, Wui.KAmberSoft);
             if (_runningStep != null)
             {
@@ -1216,7 +1220,7 @@ namespace UwfTeacher
         private void SetBusyPill(bool running)
         {
             if (_busyPill == null) return;
-            if (running) Wui.PillSet(_busyPill, "执行中…", Wui.KAmber, Wui.KAmberSoft);
+            if (running) Wui.PillSet(_busyPill, _runLabel + "…", Wui.KAmber, Wui.KAmberSoft);
             else Wui.PillSet(_busyPill, "空闲", Wui.KTextMut, Wui.KCardSub);
         }
 
@@ -1301,7 +1305,9 @@ namespace UwfTeacher
             }
 
             SetStatus(_s3, "检测中…", Wui.KAccent);
-            SetButtons(false);
+            // 自动检查（进页面时）不锁输入区：只是读状态，老师可以边等边勾选；顶部胶囊会显示「检测中…」
+            if (!quiet) SetButtons(false);
+            _runLabel = quiet ? "检测中" : "执行中";
             LogLine((quiet ? "自动检查" : "检测") + "在线状态：" + targets.Count + " 台。");
             ShowBusy(quiet ? "正在自动检查机器状态" : "正在检测在线状态",
                 "正在连接 " + targets.Count + " 台计算机。离线机器每台要等到超时，请等待，不要重复点击。", targets.Count);
@@ -1354,7 +1360,8 @@ namespace UwfTeacher
             };
             _runner.Finished = delegate
             {
-                SetButtons(true);
+                if (!quiet) SetButtons(true);
+                _runLabel = "执行中";
                 bool ready = online == targets.Count && guarded == 0;
                 SetStatus(_s3, guarded > 0 ? "未关保护 " + guarded + " 台"
                                 : (online == targets.Count ? "在线 " + online + " / " + targets.Count

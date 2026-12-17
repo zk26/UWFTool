@@ -30,11 +30,11 @@ namespace UwfTeacher
         private bool _localLoaded;
         private bool _closed;
         public bool SuppressStartupRefresh;
-        public int PageCount { get { return 12; } }
+        public int PageCount { get { return 13; } }
 
         private static readonly string[] _pageNames =
         {
-            "机房总览", "机器清单", "母盘放行检查", "本机状态", "本机安装", "排除管理", "磁盘与缓存", "操作日志", "安装软件", "卸载软件", "换壁纸", "创建快捷图标"
+            "机房总览", "机器清单", "母盘放行检查", "本机状态", "本机安装", "排除管理", "磁盘与缓存", "操作日志", "安装软件", "卸载软件", "换壁纸", "创建快捷图标", "关于"
         };
         private static readonly string[] _pageHints =
         {
@@ -49,11 +49,12 @@ namespace UwfTeacher
             "批量把软件装进学生机（关还原期间写入，重启后保留）",
             "批量卸载学生机上已安装的程序",
             "把一张图片批量设为学生机桌面壁纸",
-            "把学生机已安装程序或已有文件快捷到桌面"
+            "把学生机已安装程序或已有文件快捷到桌面",
+            "项目介绍、作者信息与赞助支持"
         };
         private static readonly string[] _pageIcons =
         {
-            "monitor", "fleet", "shield", "home", "wrench", "gear", "database", "log", "package", "trash", "image", "link"
+            "monitor", "fleet", "shield", "home", "wrench", "gear", "database", "log", "package", "trash", "image", "link", "info"
         };
 
         // ------------------------------------------------------------------ UI 引用
@@ -299,6 +300,8 @@ namespace UwfTeacher
             top.Children.Add(MakeNav(9));
             top.Children.Add(MakeNav(10));
             top.Children.Add(MakeNav(11));
+            top.Children.Add(GroupLabel("其他"));
+            top.Children.Add(MakeNav(12));
 
             side.Children.Add(top);
 
@@ -581,7 +584,7 @@ namespace UwfTeacher
             _pageHost.SetValue(Grid.RowProperty, 1);
             content.Children.Add(_pageHost);
 
-            _pages = new Grid[12];
+            _pages = new Grid[13];
             _pages[0] = BuildFleetPage();
             _pages[1] = BuildInventoryPage();
             _pages[2] = BuildMasterCheckPage();
@@ -594,6 +597,7 @@ namespace UwfTeacher
             _pages[9] = BuildUninstallFleetPage();
             _pages[10] = BuildWallpaperPage();
             _pages[11] = BuildShortcutPage();
+            _pages[12] = BuildAboutPage();
             for (int i = 0; i < _pages.Length; i++)
             {
                 _pages[i].Visibility = i == 0 ? Visibility.Visible : Visibility.Collapsed;

@@ -1963,7 +1963,10 @@ namespace UwfTeacher
             ps.AppendLine("$ErrorActionPreference='SilentlyContinue'");
             ps.AppendLine("$sh=New-Object -ComObject WScript.Shell");
             ps.AppendLine("$dirs=@(\"$env:ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\",");
-            ps.AppendLine("\"$env:APPDATA\\Microsoft\\Windows\\Start Menu\\Programs\")");
+            ps.AppendLine("\"$env:APPDATA\\Microsoft\\Windows\\Start Menu\\Programs\",");
+            // 远程执行多在 SYSTEM 上下文，$env:APPDATA 指向的是系统配置文件而不是登录学生的——
+            // 枚举所有用户资料的开始菜单，才能扫到按用户安装的软件（如 Python 的 IDLE）
+            ps.AppendLine("\"C:\\Users\\*\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\")");
             ps.AppendLine("Get-ChildItem -Path $dirs -Filter '*.lnk' -Recurse | ForEach-Object {");
             ps.AppendLine("  $l=$sh.CreateShortcut($_.FullName); $t=[string]$l.TargetPath;");
             ps.AppendLine("  if($t -and $t.ToLower().EndsWith('.exe') -and (Test-Path $t)){");

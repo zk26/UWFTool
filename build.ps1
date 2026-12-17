@@ -79,6 +79,10 @@ $logoRes = "$root\assets\logo-256.png"
 if (-not (Test-Path -LiteralPath $logoRes)) { $logoRes = "$root\assets\logo.png" }
 if (Test-Path -LiteralPath $logoRes) { $cscArgs = @("/resource:$logoRes,logo.png") + $cscArgs }
 
+# 「关于」页的赞赏码（图片内嵌进 exe，单文件分发）
+$donateRes = "$root\assets\donate.jpg"
+if (Test-Path -LiteralPath $donateRes) { $cscArgs = @("/resource:$donateRes,donate.jpg") + $cscArgs }
+
 & $csc $cscArgs
 if ($LASTEXITCODE -ne 0) { throw "编译失败，退出码 $LASTEXITCODE" }
 
