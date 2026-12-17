@@ -1827,6 +1827,9 @@ namespace UwfTeacher
             public string UninstallString = "";
             public string QuietUninstallString = "";
             public bool WindowsInstaller;
+            /// <summary>注册表 DisplayIcon：多数安装包写的是主程序 exe（可能带 ,0 图标序号尾巴），
+            /// 创建快捷方式时用它当目标路径。</summary>
+            public string Icon = "";
         }
 
         /// <summary>
@@ -1881,9 +1884,9 @@ namespace UwfTeacher
             ps.AppendLine("Get-ItemProperty $ks | ForEach-Object {");
             ps.AppendLine("  $n=$_.DisplayName; if($n -and $_.SystemComponent -ne 1){");
             ps.AppendLine("    $u=[string]$_.UninstallString; $q=[string]$_.QuietUninstallString;");
-            ps.AppendLine("    $v=[string]$_.DisplayVersion; $p=[string]$_.Publisher;");
+            ps.AppendLine("    $v=[string]$_.DisplayVersion; $p=[string]$_.Publisher; $i=[string]$_.DisplayIcon;");
             ps.AppendLine("    $f=0; if($_.WindowsInstaller -eq 1){$f=2};");
-            ps.AppendLine("    ('APP|'+($n -replace '\\|','/')+'|'+($v -replace '\\|','/')+'|'+($p -replace '\\|','/')+'|'+($u -replace '\\|','/')+'|'+($q -replace '\\|','/')+'|'+$f)");
+            ps.AppendLine("    ('APP|'+($n -replace '\\|','/')+'|'+($v -replace '\\|','/')+'|'+($p -replace '\\|','/')+'|'+($u -replace '\\|','/')+'|'+($q -replace '\\|','/')+'|'+$f+'|'+($i -replace '\\|','/'))");
             ps.AppendLine("  } }");
             return ps.ToString();
         }
@@ -1901,6 +1904,7 @@ namespace UwfTeacher
             int flags;
             int.TryParse(parts[5].Trim(), out flags);
             a.WindowsInstaller = (flags & 2) != 0;
+            if (parts.Length >= 7) a.Icon = parts[6].Trim();
             return a;
         }
 

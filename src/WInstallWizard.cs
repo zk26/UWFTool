@@ -6,6 +6,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Threading;
+using System.Text.RegularExpressions;
 using Forms = System.Windows.Forms;
 using WinButton = System.Windows.Controls.Button;
 
@@ -69,6 +70,19 @@ namespace UwfTeacher
         private TextBox _wpPath;
         private Wui.Dropdown _wpStyle;
 
+        /// <summary>快捷方式模式：第 4 阶段把已装程序 / 学生机路径快捷到公共桌面。</summary>
+        private readonly bool _shortcutMode;
+        private RadioButton _scAppMode, _scPathMode;
+        private WinButton _scScanBtn;
+        private TextBlock _scScanStatus;
+        private Wui.Dropdown _scApp;
+        private TextBox _scName, _scPathName, _scPath, _scArgs;
+        private Grid _scAppRow, _scPathRow;
+        /// <summary>扫描结果：程序名 → 每台机器自己的条目（快捷方式要用各机器自己的主程序路径）。</summary>
+        private readonly Dictionary<string, Dictionary<Machine, Remote.RemoteAppInfo>> _scApps =
+            new Dictionary<string, Dictionary<Machine, Remote.RemoteAppInfo>>(StringComparer.OrdinalIgnoreCase);
+        private readonly object _scAppsLock = new object();
+
         private class StepUi
         {
             public Grid Row;
@@ -85,7 +99,7 @@ namespace UwfTeacher
         }
 
         public WInstallWizard(List<Machine> machines, AppSettings settings, Func<Machine, RemoteTarget> targetFactory, bool preselectAll)
-            : this(machines, settings, targetFactory, preselectAll, false)
+            : this(machines, settings, targetFactory, preselectAll, false, false)
         {
         }
 
@@ -93,20 +107,28 @@ namespace UwfTeacher
         public static WInstallWizard ForWallpaper(List<Machine> machines, AppSettings settings,
             Func<Machine, RemoteTarget> targetFactory, bool preselectAll, string imagePath, int styleIndex)
         {
-            WInstallWizard w = new WInstallWizard(machines, settings, targetFactory, preselectAll, true);
+            WInstallWizard w = new WInstallWizard(machines, settings, targetFactory, preselectAll, true, false);
             w._wpPresetPath = imagePath ?? "";
             w._wpPresetStyle = styleIndex;
             return w;
         }
 
+        /// <summary>打开创建快捷方式向导。</summary>
+        public static WInstallWizard ForShortcut(List<Machine> machines, AppSettings settings,
+            Func<Machine, RemoteTarget> targetFactory, bool preselectAll)
+        {
+            return new WInstallWizard(machines, settings, targetFactory, preselectAll, false, true);
+        }
+
         private WInstallWizard(List<Machine> machines, AppSettings settings, Func<Machine, RemoteTarget> targetFactory,
-            bool preselectAll, bool wallpaperMode)
+            bool preselectAll, bool wallpaperMode, bool shortcutMode)
         {
             _candidates = new List<Machine>(machines);
             _settings = settings;
             _targetFactory = targetFactory;
             _wallpaperMode = wallpaperMode;
-            Title = _wallpaperMode ? "远程换壁纸向导" : "远程安装向导";
+            _shortcutMode = shortcutMode;
+            Title = _wallpaperMode ? "远程换壁纸向导" : (_shortcutMode ? "远程创建快捷方式向导" : "远程安装向导");
 
             Grid outer;
             Wui.Frame(this, Title, out outer, 1000, 840, true, false);
@@ -117,9 +139,13 @@ namespace UwfTeacher
             outer.Children.Add(Wui.Scroll(body));
 
             // 顶部说明
-            TextBlock intro = Wui.Wrap(Wui.Text(_wallpaperMode
-                ? "勾好目标机器，点「开始换壁纸」后自动依次执行 6 个阶段：关闭还原 → 重启 → 等待在线 → 分发并设置壁纸 → 恢复还原 → 重启生效。壁纸在保护关闭期间写入，重启还原后不会消失。"
-                : "勾好目标机器、选好软件来源，点「开始安装」后自动依次执行 6 个阶段：关闭保护 → 重启 → 等待在线 → 分发安装 → 恢复还原 → 重启生效。", Wui.SizeCap, false, Wui.KTextMut));
+            TextBlock intro = Wui.Wrap(Wui.Text(
+                _wallpaperMode
+                    ? "勾好目标机器，点「开始换壁纸」后自动依次执行 6 个阶段：关闭还原 → 重启 → 等待在线 → 分发并设置壁纸 → 恢复还原 → 重启生效。壁纸在保护关闭期间写入，重启还原后不会消失。"
+                    : _shortcutMode
+                        ? "勾好目标机器、选好要快捷的程序或路径，点「开始创建」后自动依次执行 6 个阶段：关闭还原 → 重启 → 等待在线 → 创建快捷方式 → 恢复还原 → 重启生效。快捷方式在保护关闭期间写入公共桌面，重启还原后不会消失。"
+                        : "勾好目标机器、选好软件来源，点「开始安装」后自动依次执行 6 个阶段：关闭保护 → 重启 → 等待在线 → 分发安装 → 恢复还原 → 重启生效。",
+                Wui.SizeCap, false, Wui.KTextMut));
             intro.LineHeight = 17;
             intro.Margin = new Thickness(0, 0, 0, Wui.Space.Md);
             body.Children.Add(intro);
@@ -200,10 +226,11 @@ namespace UwfTeacher
             mcBody.Children.Add(mSv);
             body.Children.Add(mcCard);
 
-            // ---------------- 软件来源卡（壁纸模式换成壁纸来源）
+            // ---------------- 软件来源卡（壁纸 / 快捷方式模式换成对应来源）
             StackPanel scBody;
-            Border scCard = Wui.Card(_wallpaperMode ? "壁纸来源" : "软件来源", out scBody, null);
+            Border scCard = Wui.Card(_wallpaperMode ? "壁纸来源" : (_shortcutMode ? "快捷方式来源" : "软件来源"), out scBody, null);
             if (_wallpaperMode) BuildWallpaperControls(scBody);
+            else if (_shortcutMode) BuildShortcutControls(scBody);
             else BuildInstallControls(scBody);
             body.Children.Add(scCard);
 
@@ -213,7 +240,7 @@ namespace UwfTeacher
             _s1 = MakePhase(1, "关闭保护（暂停还原）");
             _s2 = MakePhase(2, "重启机器");
             _s3 = MakePhase(3, "等待在线，确认保护已关");
-            _s4 = MakePhase(4, _wallpaperMode ? "分发并设置壁纸" : "分发并安装软件");
+            _s4 = MakePhase(4, _wallpaperMode ? "分发并设置壁纸" : (_shortcutMode ? "创建快捷方式" : "分发并安装软件"));
             _s5 = MakePhase(5, "恢复还原（重新开启保护）");
             _s6 = MakePhase(6, "重启生效（完成）");
             StepUi[] phaseRows = new StepUi[] { _s1, _s2, _s3, _s4, _s5, _s6 };
@@ -265,7 +292,7 @@ namespace UwfTeacher
             _cancelButton.Click += delegate { OnCancelClick(); };
             Grid.SetColumn(_cancelButton, 1);
             foot.Children.Add(_cancelButton);
-            _startButton = Wui.PrimaryButton(_wallpaperMode ? "开始换壁纸" : "开始安装");
+            _startButton = Wui.PrimaryButton(_wallpaperMode ? "开始换壁纸" : (_shortcutMode ? "开始创建" : "开始安装"));
             _startButton.Padding = new Thickness(20, 8, 20, 9);
             _startButton.Margin = new Thickness(Wui.Space.Sm, 0, 0, 0);
             _startButton.Click += delegate { OnStartClick(); };
@@ -279,7 +306,9 @@ namespace UwfTeacher
 
             LogLine(_wallpaperMode
                 ? "向导已就绪，共 " + _candidates.Count + " 台计算机。勾好机器、选好图片后点「开始换壁纸」。"
-                : "向导已就绪，共 " + _candidates.Count + " 台计算机。勾好机器与软件来源后点「开始安装」。");
+                : _shortcutMode
+                    ? "向导已就绪，共 " + _candidates.Count + " 台计算机。勾好机器、选好要快捷的程序后点「开始创建」。"
+                    : "向导已就绪，共 " + _candidates.Count + " 台计算机。勾好机器与软件来源后点「开始安装」。");
             SetStatus(_s1, "等待", Wui.KTextMut);
             SetStatus(_s2, "等待", Wui.KTextMut);
             SetStatus(_s3, "等待", Wui.KTextMut);
@@ -605,6 +634,7 @@ namespace UwfTeacher
             if (t.Count == 0) { Wui.Message(this, "提示", "请先勾选计算机。"); return; }
             string plan;
             if (_wallpaperMode) plan = PrepareWallpaperPlan();
+            else if (_shortcutMode) plan = PrepareShortcutPlan();
             else plan = _modePortable.IsChecked == true ? PreparePortablePlan() : PrepareInstallerPlan();
             if (plan == null) return;
             if (!ConfirmStart(t, plan)) return;
@@ -756,6 +786,7 @@ namespace UwfTeacher
         private bool ConfirmStart(List<Machine> t, string plan)
         {
             if (_wallpaperMode) return ConfirmWallpaperStart(t, plan);
+            if (_shortcutMode) return ConfirmShortcutStart(t, plan);
             int n = t.Count;
             string text =
                 "点「确定」后将自动连续执行 6 个阶段（中途不再逐步确认），目标 " + n + " 台计算机。\r\n\r\n" +
@@ -788,6 +819,21 @@ namespace UwfTeacher
             return Wui.Confirm(this, "开始自动换壁纸", text);
         }
 
+        private bool ConfirmShortcutStart(List<Machine> t, string plan)
+        {
+            int n = t.Count;
+            string text =
+                "点「确定」后将自动连续执行 6 个阶段（中途不再逐步确认），目标 " + n + " 台计算机。\r\n\r\n" +
+                "【1 关闭还原】将给 " + n + " 台机器排队“暂停还原”，重启后系统暂时不再还原，这样快捷方式才会写入磁盘；不关还原直接创建，重启后快捷方式就会消失。\r\n\r\n" +
+                "【2 重启】这些计算机会立即重启，请确认没有学生正在使用。\r\n\r\n" +
+                "【3 等待在线】重启后机器离线 1–2 分钟，工具会自动等待所有机器重新上线并确认还原已暂停。\r\n\r\n" +
+                "【4 创建快捷方式】" + plan + "\r\n快捷方式写到公共桌面，所有账号都能看到；哪台机器上没有对应程序会明确报错。\r\n\r\n" +
+                "【5 恢复还原】将给 " + n + " 台机器重新开启还原保护，重启后生效。\r\n\r\n" +
+                "【6 重启生效】最后将重启这些计算机，回到全盘还原状态，快捷方式仍在。请确认没有学生正在使用。\r\n\r\n" +
+                "确认开始？";
+            return Wui.Confirm(this, "开始自动创建快捷方式", text);
+        }
+
         private void StartAuto()
         {
             _stopAuto = false;
@@ -809,6 +855,7 @@ namespace UwfTeacher
             else if (idx == 3)
             {
                 if (_wallpaperMode) DoWallpaper();
+                else if (_shortcutMode) DoShortcut();
                 else DoInstall();
             }
             else if (idx == 4)
@@ -853,6 +900,11 @@ namespace UwfTeacher
                 LogLine("自动流程全部完成：学生机已重启并回到全盘还原状态，桌面壁纸已更换并保留。");
                 Wui.Message(this, "换壁纸完成", "6 个阶段全部完成。\r\n\r\n学生机已重启并回到全盘还原状态，桌面壁纸已更换并保留。");
             }
+            else if (_shortcutMode)
+            {
+                LogLine("自动流程全部完成：学生机已重启并回到全盘还原状态，桌面快捷方式已创建并保留。");
+                Wui.Message(this, "快捷方式完成", "6 个阶段全部完成。\r\n\r\n学生机已重启并回到全盘还原状态，桌面快捷方式已创建并保留。");
+            }
             else
             {
                 LogLine("自动流程全部完成：学生机已重启并回到全盘保护状态，刚装的软件仍在。");
@@ -862,7 +914,12 @@ namespace UwfTeacher
 
         private string PhaseName(int idx)
         {
-            string[] names = new string[] { "关闭保护", "重启", "等待在线", _wallpaperMode ? "分发壁纸" : "分发安装", "恢复还原", "重启生效" };
+            string[] names = new string[]
+            {
+                "关闭保护", "重启", "等待在线",
+                _wallpaperMode ? "分发壁纸" : (_shortcutMode ? "创建快捷方式" : "分发安装"),
+                "恢复还原", "重启生效"
+            };
             return names[idx];
         }
 
@@ -1494,6 +1551,405 @@ namespace UwfTeacher
             _runner.Start(targets);
             WaitBusy();
             HandleBusyCancelled("分发壁纸", _s4);
+        }
+
+        // ------------------------------------------------------------ 快捷方式模式
+
+        private List<string> _scAppsKeys = new List<string>();
+
+        private void BuildShortcutControls(StackPanel host)
+        {
+            TextBlock desc = Wui.Wrap(Wui.Text(
+                "两种来源：① 扫描学生机已安装的程序，从列表里挑（比如装了 Python，把 IDLE / 主程序快捷到桌面）；② 直接填学生机上的文件或目录完整路径。快捷方式统一写到公共桌面，所有账号可见。",
+                Wui.SizeCap, false, Wui.KTextMut));
+            desc.LineHeight = 17;
+            host.Children.Add(desc);
+
+            StackPanel modeRow = Wui.HStack();
+            modeRow.Margin = new Thickness(0, Wui.Space.Md, 0, 0);
+            _scAppMode = Wui.Radio("从学生机已安装程序选");
+            _scAppMode.IsChecked = true;
+            _scAppMode.Checked += delegate { SwitchShortcutMode(); };
+            _scPathMode = Wui.Radio("填学生机路径");
+            _scPathMode.Margin = new Thickness(Wui.Space.Xl, 0, 0, 0);
+            _scPathMode.Checked += delegate { SwitchShortcutMode(); };
+            modeRow.Children.Add(_scAppMode);
+            modeRow.Children.Add(_scPathMode);
+            host.Children.Add(modeRow);
+
+            // 已安装程序区：扫描按钮 + 程序下拉 + 快捷方式名称
+            _scAppRow = new Grid();
+            _scAppRow.Margin = new Thickness(0, Wui.Space.Md, 0, 0);
+            _scAppRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            _scAppRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            _scAppRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            _scAppRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            _scScanBtn = Wui.Button("扫描已装程序");
+            _scScanBtn.Padding = new Thickness(12, 5, 12, 6);
+            _scScanBtn.Click += delegate { RunAppsScan(); };
+            _scAppRow.Children.Add(_scScanBtn);
+            TextBlock appL = Wui.Text("程序", Wui.SizeBody, false, Wui.KText);
+            appL.VerticalAlignment = VerticalAlignment.Center;
+            appL.Margin = new Thickness(Wui.Space.Md, 0, Wui.Space.Xs, 0);
+            Grid.SetColumn(appL, 1);
+            _scAppRow.Children.Add(appL);
+            _scApp = new Wui.Dropdown();
+            _scApp.Items = new string[] { "（还没扫描）" };
+            _scApp.Width = 260;
+            _scApp.Margin = new Thickness(0, 0, Wui.Space.Md, 0);
+            _scApp.HorizontalAlignment = HorizontalAlignment.Left;
+            _scApp.SelectionChanged += delegate { UpdateShortcutNameFromApp(); };
+            Grid.SetColumn(_scApp, 2);
+            _scAppRow.Children.Add(_scApp);
+            StackPanel nameWrap = Wui.HStack();
+            TextBlock nameL = Wui.Text("快捷方式名称", Wui.SizeBody, false, Wui.KText);
+            nameL.VerticalAlignment = VerticalAlignment.Center;
+            nameWrap.Children.Add(nameL);
+            _scName = Wui.Input();
+            _scName.Width = 150;
+            _scName.Margin = new Thickness(Wui.Space.Xs, 0, 0, 0);
+            nameWrap.Children.Add(_scName);
+            Grid.SetColumn(nameWrap, 3);
+            _scAppRow.Children.Add(nameWrap);
+            host.Children.Add(_scAppRow);
+            _scScanStatus = Wui.Text("（先勾好机器，再点「扫描已装程序」）", Wui.SizeTiny, false, Wui.KTextMut);
+            _scScanStatus.Margin = new Thickness(0, Wui.Space.Xs, 0, 0);
+            host.Children.Add(_scScanStatus);
+
+            // 路径区：路径 + 名称 + 启动参数
+            _scPathRow = new Grid();
+            _scPathRow.Margin = new Thickness(0, Wui.Space.Md, 0, 0);
+            _scPathRow.Visibility = Visibility.Collapsed;
+            _scPathRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            _scPathRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            Grid pr1 = new Grid();
+            pr1.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            pr1.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            pr1.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            pr1.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            TextBlock pathL = Wui.Text("路径", Wui.SizeBody, false, Wui.KText);
+            pathL.VerticalAlignment = VerticalAlignment.Center;
+            pathL.Margin = new Thickness(0, 0, Wui.Space.Xs, 0);
+            pr1.Children.Add(pathL);
+            _scPath = Wui.Input();
+            _scPath.Text = @"C:\Program Files\Python313\pythonw.exe";
+            Grid.SetColumn(_scPath, 1);
+            pr1.Children.Add(_scPath);
+            TextBlock argL = Wui.Text("启动参数", Wui.SizeBody, false, Wui.KText);
+            argL.VerticalAlignment = VerticalAlignment.Center;
+            argL.Margin = new Thickness(Wui.Space.Md, 0, Wui.Space.Xs, 0);
+            Grid.SetColumn(argL, 2);
+            pr1.Children.Add(argL);
+            _scArgs = Wui.Input();
+            _scArgs.Width = 140;
+            Grid.SetColumn(_scArgs, 3);
+            pr1.Children.Add(_scArgs);
+            Grid.SetColumn(pr1, 1);
+            _scPathRow.Children.Add(pr1);
+
+            Grid pr2 = new Grid();
+            pr2.Margin = new Thickness(0, Wui.Space.Xs, 0, 0);
+            pr2.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            pr2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            TextBlock nameL2 = Wui.Text("快捷方式名称", Wui.SizeBody, false, Wui.KText);
+            nameL2.VerticalAlignment = VerticalAlignment.Center;
+            nameL2.Margin = new Thickness(0, 0, Wui.Space.Xs, 0);
+            pr2.Children.Add(nameL2);
+            _scPathName = Wui.Input();
+            _scPathName.Text = "";
+            Grid.SetColumn(_scPathName, 1);
+            pr2.Children.Add(_scPathName);
+            Grid.SetRow(pr2, 1);
+            _scPathRow.Children.Add(pr2);
+            _scPathRow.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            _scPathRow.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            host.Children.Add(_scPathRow);
+        }
+
+        private void SwitchShortcutMode()
+        {
+            if (_scAppRow == null) return;
+            bool app = _scAppMode.IsChecked == true;
+            _scAppRow.Visibility = app ? Visibility.Visible : Visibility.Collapsed;
+            _scScanStatus.Visibility = app ? Visibility.Visible : Visibility.Collapsed;
+            _scPathRow.Visibility = app ? Visibility.Collapsed : Visibility.Visible;
+        }
+
+        private void UpdateShortcutNameFromApp()
+        {
+            string n = SelectedAppName();
+            if (n.Length > 0 && _scName != null) _scName.Text = n;
+        }
+
+        private string SelectedAppName()
+        {
+            int i = _scApp.SelectedIndex;
+            return i >= 0 && i < _scAppsKeys.Count ? _scAppsKeys[i] : "";
+        }
+
+        /// <summary>当前模式下的快捷方式名称（两种模式各有一个名称框）。</summary>
+        private string ShortcutNameText()
+        {
+            return _scAppMode != null && _scAppMode.IsChecked == true ? (_scName.Text ?? "") : (_scPathName.Text ?? "");
+        }
+
+        /// <summary>扫描勾选机器的已装程序：只收“注册表里带 exe 主程序路径（DisplayIcon）”的条目，
+        /// 这些才能拿来做快捷方式；各机器各存一份，创建时用每台机器自己的路径。</summary>
+        private void RunAppsScan()
+        {
+            if (_runner != null && _runner.Running) return;
+            List<Machine> targets = Checked();
+            if (targets.Count == 0) targets = _candidates;
+            if (targets.Count == 0) { Wui.Message(this, "提示", "请先在上方勾选计算机。"); return; }
+
+            SetButtons(false);
+            _scScanBtn.IsEnabled = false;
+            LogLine("开始扫描已装程序：" + targets.Count + " 台。");
+            ShowBusy("正在扫描已装程序",
+                "正在扫描 " + targets.Count + " 台计算机的已安装程序（读卸载注册表）。每台要起一个 PowerShell，请等待。",
+                targets.Count);
+            _scScanStatus.Text = "扫描中…";
+
+            Dictionary<string, Dictionary<Machine, Remote.RemoteAppInfo>> found =
+                new Dictionary<string, Dictionary<Machine, Remote.RemoteAppInfo>>(StringComparer.OrdinalIgnoreCase);
+            int scanFail = 0;
+            _runner = new FleetRunner(delegate { return !IsGone; });
+            _runner.Parallelism = Math.Max(1, _settings.Parallel);
+            _runner.Started = delegate(Machine m)
+            {
+                UpdateBusy(-1, -1, "正在扫描 " + m.Name + " 的已装程序…");
+            };
+            _runner.Work = delegate(Machine m)
+            {
+                string err;
+                List<Remote.RemoteAppInfo> apps = Remote.ScanInstalledApps(TargetFor(m), 120000, out err);
+                if (apps == null || (apps.Count == 0 && err.Length > 0))
+                {
+                    System.Threading.Interlocked.Increment(ref scanFail);
+                    PostLog("  × " + m.Name + "：扫描失败" + (err.Length > 0 ? "（" + Wui.Short(err, 120) + "）" : ""));
+                    return;
+                }
+                foreach (Remote.RemoteAppInfo a in apps)
+                {
+                    if (a == null || a.Name.Length == 0) continue;
+                    string exe = ExeFromIcon(a.Icon);
+                    if (exe == null) continue;   // 拿不到 exe 主程序的条目做不了快捷方式，不进列表
+                    lock (_scAppsLock)
+                    {
+                        Dictionary<Machine, Remote.RemoteAppInfo> per;
+                        if (!found.TryGetValue(a.Name, out per))
+                        {
+                            per = new Dictionary<Machine, Remote.RemoteAppInfo>();
+                            found[a.Name] = per;
+                        }
+                        if (!per.ContainsKey(m)) per[m] = a;
+                    }
+                }
+            };
+            _runner.Completed = delegate(Machine m) { };
+            _runner.Progress = delegate(int done, int total)
+            {
+                UpdateBusy(done, total, null);
+            };
+            _runner.Finished = delegate
+            {
+                SetButtons(true);
+                _scScanBtn.IsEnabled = true;
+                lock (_scAppsLock)
+                {
+                    _scApps.Clear();
+                    foreach (KeyValuePair<string, Dictionary<Machine, Remote.RemoteAppInfo>> kv in found)
+                        _scApps[kv.Key] = kv.Value;
+                    _scAppsKeys = new List<string>(_scApps.Keys);
+                    _scAppsKeys.Sort(StringComparer.OrdinalIgnoreCase);
+                    string[] items = new string[_scAppsKeys.Count];
+                    for (int i = 0; i < _scAppsKeys.Count; i++)
+                    {
+                        string n = _scAppsKeys[i];
+                        items[i] = n + "（" + _scApps[n].Count + " / " + targets.Count + " 台装有）";
+                    }
+                    _scApp.Items = items.Length > 0 ? items : new string[] { "（没有扫到能快捷的程序）" };
+                    _scApp.RenderItem = delegate(int idx)
+                    {
+                        return idx >= 0 && idx < _scAppsKeys.Count ? _scAppsKeys[idx] : "";
+                    };
+                    if (_scAppsKeys.Count > 0) _scApp.SetIndex(0);
+                }
+                int total = _scAppsKeys.Count;
+                _scScanStatus.Text = total == 0
+                    ? "没扫到带主程序路径的已装程序。可换用「填学生机路径」模式。"
+                    : "扫描完成：去重后 " + total + " 个程序（" + (targets.Count - scanFail) + " / " + targets.Count + " 台扫描成功）。选一个，快捷方式名称会自动带出。";
+                LogLine("扫描结束：可快捷的程序 " + total + " 个" + (scanFail > 0 ? "，" + scanFail + " 台扫描失败" : "") + "。");
+                UpdateShortcutNameFromApp();
+                CloseBusy();
+            };
+            _runner.Start(targets);
+            WaitBusy();
+            HandleBusyCancelled("扫描已装程序", null);
+        }
+
+        /// <summary>DisplayIcon → 主程序 exe 路径：剥掉 ,0 图标序号和引号；不是 .exe 返回 null。</summary>
+        private static string ExeFromIcon(string icon)
+        {
+            string s = (icon ?? "").Trim();
+            if (s.Length == 0) return null;
+            Match m = Regex.Match(s, @",\s*\d+\s*$");
+            if (m.Success) s = s.Substring(0, m.Index);
+            s = s.Trim().Trim('"').Trim();
+            if (s.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && s.Length > 3 && s[1] == ':') return s;
+            return null;
+        }
+
+        private static string SafeLinkName(string name)
+        {
+            string s = (name ?? "").Trim();
+            foreach (char c in new char[] { '\\', '/', ':', '*', '?', '"', '<', '>', '|' }) s = s.Replace(c, '_');
+            return s.Length == 0 ? "快捷方式" : s;
+        }
+
+        private string PrepareShortcutPlan()
+        {
+            if (_scAppMode.IsChecked == true)
+            {
+                string name = SelectedAppName();
+                if (name.Length == 0)
+                {
+                    Wui.Message(this, "提示", "请先点「扫描已装程序」，再从列表里选一个。");
+                    return null;
+                }
+                return "程序：" + name + "（每台机器用自己的主程序路径）\r\n快捷方式名称：" + SafeLinkName(_scName.Text) + ".lnk";
+            }
+            string p = (_scPath.Text ?? "").Trim();
+            if (p.Length == 0) { Wui.Message(this, "提示", "请填写学生机上的完整路径。"); return null; }
+            string n2 = (_scPathName.Text ?? "").Trim();
+            if (n2.Length == 0)
+            {
+                n2 = Path.GetFileNameWithoutExtension(p);
+                _scPathName.Text = n2;
+            }
+            string args = (_scArgs.Text ?? "").Trim();
+            return "目标：" + p + (args.Length > 0 ? "\r\n启动参数：" + args : "") + "\r\n快捷方式名称：" + SafeLinkName(n2) + ".lnk";
+        }
+
+        /// <summary>快捷方式模式的第 4 阶段：把选中的程序/路径快捷到每台机器的公共桌面。</summary>
+        private void DoShortcut()
+        {
+            if (_runner != null && _runner.Running) return;
+            List<Machine> targets = Checked();
+            if (targets.Count == 0) { Wui.Message(this, "提示", "请先勾选计算机。"); return; }
+
+            bool appMode = _scAppMode.IsChecked == true;
+            string appName = appMode ? SelectedAppName() : "";
+            string fixedPath = appMode ? "" : (_scPath.Text ?? "").Trim();
+            string fixedArgs = appMode ? "" : (_scArgs.Text ?? "").Trim();
+            string linkName = SafeLinkName(ShortcutNameText());
+
+            if (appMode && appName.Length == 0) { Wui.Message(this, "提示", "请先扫描并选择一个程序。"); return; }
+            if (!appMode && fixedPath.Length == 0) { Wui.Message(this, "提示", "请填写学生机上的完整路径。"); return; }
+            if (linkName.Length == 0) { Wui.Message(this, "提示", "请填写快捷方式名称。"); return; }
+
+            SetStatus(_s4, "创建中…", Wui.KAccent);
+            SetButtons(false);
+            BeginProgress("创建快捷方式 " + linkName);
+            LogLine("开始创建快捷方式：「" + linkName + "」→ " + targets.Count + " 台的公共桌面。");
+            ShowBusy("正在创建快捷方式",
+                "正在处理 " + targets.Count + " 台计算机（" + linkName + "）。请等待。",
+                targets.Count);
+
+            int ok = 0, bad = 0;
+            _runner = new FleetRunner(delegate { return !IsGone; });
+            _runner.Parallelism = Math.Max(1, _settings.Parallel);
+            _runner.Started = delegate(Machine m)
+            {
+                UpdateBusy(-1, -1, "开始处理 " + m.Name + "：" + linkName + "…");
+            };
+            _runner.Work = delegate(Machine m)
+            {
+                Beat("正在检查 " + m.Name + " 的还原状态…（" + linkName + "）");
+                string block = ProtectionBlock(m);
+                if (block.Length > 0) { m.LastError = block; return; }
+
+                RemoteTarget t = TargetFor(m);
+                string targetPath, workDir = "", iconPath = "";
+
+                if (appMode)
+                {
+                    Remote.RemoteAppInfo info = null;
+                    lock (_scAppsLock)
+                    {
+                        Dictionary<Machine, Remote.RemoteAppInfo> per;
+                        if (_scApps.TryGetValue(appName, out per)) per.TryGetValue(m, out info);
+                    }
+                    if (info == null)
+                    {
+                        m.LastError = "这台机器上没找到「" + appName + "」（可能没装）";
+                        PostLog("  × " + m.Name + "：" + m.LastError);
+                        return;
+                    }
+                    targetPath = ExeFromIcon(info.Icon);
+                    if (targetPath == null)
+                    {
+                        m.LastError = "「" + appName + "」在注册表里没有记录主程序路径，做不了快捷方式";
+                        PostLog("  × " + m.Name + "：" + m.LastError);
+                        return;
+                    }
+                    try { workDir = Path.GetDirectoryName(targetPath); } catch { }
+                    iconPath = targetPath;
+                }
+                else
+                {
+                    targetPath = fixedPath;
+                    bool isFile = File.Exists(Remote.UncOf(t, targetPath));
+                    bool isDir = !isFile && Directory.Exists(Remote.UncOf(t, targetPath));
+                    if (!isFile && !isDir)
+                    {
+                        m.LastError = "学生机上不存在该路径：" + targetPath;
+                        PostLog("  × " + m.Name + "：" + m.LastError);
+                        return;
+                    }
+                    if (isFile && targetPath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                    {
+                        try { workDir = Path.GetDirectoryName(targetPath); } catch { }
+                        iconPath = targetPath;
+                    }
+                }
+
+                Remote.RemoteShortcut sc = new Remote.RemoteShortcut();
+                sc.LinkPath = @"C:\Users\Public\Desktop\" + linkName + ".lnk";
+                sc.TargetPath = targetPath;
+                sc.WorkDir = workDir ?? "";
+                sc.IconPath = iconPath ?? "";
+                sc.Description = "由 UWFtool 创建";
+
+                Beat("正在创建快捷方式：" + m.Name + "…");
+                UwfResult r = Remote.CreateShortcut(t, sc);
+                m.LastError = r.Ok ? "" : Wui.Short(r.All, 200);
+                if (!r.Ok) PostLog("  × " + m.Name + "：" + m.LastError);
+            };
+            _runner.Completed = delegate(Machine m)
+            {
+                if (m.LastError.Length == 0) { ok++; LogLine("  √ " + m.Name + "：快捷方式已创建"); }
+                else { bad++; }
+            };
+            _runner.Progress = delegate(int done, int total)
+            {
+                UpdateBusy(done, total, null);
+            };
+            _runner.Finished = delegate
+            {
+                SetButtons(true);
+                if (_stopAuto) SetStatus(_s4, "已取消", Wui.KAmber);
+                else SetStatus(_s4, "完成 " + ok + " / 失败 " + bad, bad == 0 ? Wui.KGreen : Wui.KAmber);
+                LogLine("快捷方式创建结束：成功 " + ok + " 台，失败 " + bad + " 台。");
+                _lastOk = ok;
+                _lastBad = bad;
+                _lastDone = "创建快捷方式";
+                if (_autoPhase < 0) RefreshStepState();
+                CloseBusy();
+            };
+            _runner.Start(targets);
+            WaitBusy();
+            HandleBusyCancelled("创建快捷方式", _s4);
         }
 
         private void DoInstaller()

@@ -30,11 +30,11 @@ namespace UwfTeacher
         private bool _localLoaded;
         private bool _closed;
         public bool SuppressStartupRefresh;
-        public int PageCount { get { return 9; } }
+        public int PageCount { get { return 10; } }
 
         private static readonly string[] _pageNames =
         {
-            "机房总览", "机器清单", "母盘放行检查", "本机状态", "本机安装", "排除管理", "磁盘与缓存", "操作日志", "换壁纸"
+            "机房总览", "机器清单", "母盘放行检查", "本机状态", "本机安装", "排除管理", "磁盘与缓存", "操作日志", "换壁纸", "创建快捷图标"
         };
         private static readonly string[] _pageHints =
         {
@@ -46,11 +46,12 @@ namespace UwfTeacher
             "文件、目录、注册表排除",
             "受保护卷与缓存设置",
             "操作记录与诊断",
-            "把一张图片批量设为学生机桌面壁纸"
+            "把一张图片批量设为学生机桌面壁纸",
+            "把学生机已安装程序或已有文件快捷到桌面"
         };
         private static readonly string[] _pageIcons =
         {
-            "monitor", "fleet", "shield", "home", "wrench", "gear", "database", "log", "image"
+            "monitor", "fleet", "shield", "home", "wrench", "gear", "database", "log", "image", "link"
         };
 
         // ------------------------------------------------------------------ UI 引用
@@ -293,6 +294,7 @@ namespace UwfTeacher
             top.Children.Add(MakeNav(7));
             top.Children.Add(GroupLabel("更多功能"));
             top.Children.Add(MakeNav(8));
+            top.Children.Add(MakeNav(9));
 
             side.Children.Add(top);
 
@@ -575,7 +577,7 @@ namespace UwfTeacher
             _pageHost.SetValue(Grid.RowProperty, 1);
             content.Children.Add(_pageHost);
 
-            _pages = new Grid[9];
+            _pages = new Grid[10];
             _pages[0] = BuildFleetPage();
             _pages[1] = BuildInventoryPage();
             _pages[2] = BuildMasterCheckPage();
@@ -585,6 +587,7 @@ namespace UwfTeacher
             _pages[6] = BuildVolumePage();
             _pages[7] = BuildLogPage();
             _pages[8] = BuildWallpaperPage();
+            _pages[9] = BuildShortcutPage();
             for (int i = 0; i < _pages.Length; i++)
             {
                 _pages[i].Visibility = i == 0 ? Visibility.Visible : Visibility.Collapsed;
