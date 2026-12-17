@@ -94,9 +94,9 @@ namespace UwfTeacher
             root.SetValue(StackPanel.OrientationProperty, Orientation.Horizontal);
             FrameworkElementFactory box = new FrameworkElementFactory(typeof(Border));
             box.Name = "box";
-            box.SetValue(Border.WidthProperty, 16.0);
-            box.SetValue(Border.HeightProperty, 16.0);
-            box.SetValue(Border.CornerRadiusProperty, new CornerRadius(4));
+            box.SetValue(Border.WidthProperty, 18.0);
+            box.SetValue(Border.HeightProperty, 18.0);
+            box.SetValue(Border.CornerRadiusProperty, new CornerRadius(5));
             box.SetValue(Border.BackgroundProperty, new DynamicResourceExtension(KInputBg));
             box.SetValue(Border.BorderBrushProperty, new DynamicResourceExtension(KBorderStrong));
             box.SetValue(Border.BorderThicknessProperty, new Thickness(1));

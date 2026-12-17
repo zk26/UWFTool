@@ -122,7 +122,11 @@ namespace UwfTeacher
                 Grid.SetColumn(nm, 1);
                 row.Children.Add(nm);
                 Border wrap = new Border();
-                wrap.Padding = new Thickness(2, 3, 2, 3);
+                wrap.Padding = new Thickness(4, 5, 4, 5);
+                // 整行可点：点名字、点行内空白都能勾选/取消（点复选框本身由它自己处理，不会重复切换）
+                wrap.Background = System.Windows.Media.Brushes.Transparent;
+                wrap.Cursor = System.Windows.Input.Cursors.Hand;
+                wrap.MouseLeftButtonDown += delegate { chk.IsChecked = chk.IsChecked != true; };
                 wrap.Child = row;
                 _machineList.Children.Add(wrap);
             }
@@ -1028,6 +1032,10 @@ namespace UwfTeacher
 
                 Grid row = new Grid();
                 row.Margin = new Thickness(0, 1, 0, 1);
+                // 整行可点：点程序名、点行内空白都能勾选/取消
+                row.Background = Brushes.Transparent;
+                row.Cursor = System.Windows.Input.Cursors.Hand;
+                row.MouseLeftButtonDown += delegate { chk.IsChecked = chk.IsChecked != true; };
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(34) });
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(120) });

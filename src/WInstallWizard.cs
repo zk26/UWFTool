@@ -150,7 +150,11 @@ namespace UwfTeacher
                 Grid.SetColumn(nm, 1);
                 row.Children.Add(nm);
                 Border wrap = new Border();
-                wrap.Padding = new Thickness(2, 3, 2, 3);
+                wrap.Padding = new Thickness(4, 5, 4, 5);
+                // 整行可点：点名字、点行内空白都能勾选/取消（点复选框本身由它自己处理，不会重复切换）
+                wrap.Background = System.Windows.Media.Brushes.Transparent;
+                wrap.Cursor = System.Windows.Input.Cursors.Hand;
+                wrap.MouseLeftButtonDown += delegate { chk.IsChecked = chk.IsChecked != true; };
                 wrap.Child = row;
                 _machineList.Children.Add(wrap);
             }
