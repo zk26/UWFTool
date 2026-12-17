@@ -136,11 +136,11 @@ namespace UwfTeacher
             _settings = settings;
             _targetFactory = targetFactory;
 
-            // 嵌在页面里的流程面板：Body 由各卡片纵向排好，页面把它放进自己的滚动栈
-            // （页面栈已有横向边距，这里只留纵向间距）
+            // 嵌在页面里的流程面板：Body 由各卡片纵向排好，直接放进页面的滚动栈
+            // （页面外层已有滚动容器，这里不能再包一层 Scroll——嵌套 ScrollViewer 会吞滚轮事件）
             Body = new StackPanel();
             Body.Margin = new Thickness(0, 0, 0, Wui.Space.Md);
-            Children.Add(Wui.Scroll(Body));
+            Children.Add(Body);
 
             BuildFlow(Body);
         }
