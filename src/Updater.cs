@@ -275,17 +275,7 @@ namespace UwfTeacher
             // 点过“稍后”的版本：启动时不再弹窗，红点保留（点版本号还能进这里手动更新）
             if (startup && rel.Ver == shell.Settings.SkipUpdate) return;
 
-            StringBuilder msg = new StringBuilder();
-            msg.AppendLine("发现新版本 v" + rel.Ver + "（当前 v" + cur + "）。");
-            if (rel.Notes.Length > 0)
-            {
-                msg.AppendLine();
-                msg.AppendLine("更新内容：");
-                msg.AppendLine(rel.Notes);
-            }
-            msg.AppendLine();
-            msg.Append("点「确定」现在更新（自动下载安装包并安装，装完自动打开新版）；点「取消」稍后更新。");
-            if (Wui.Confirm(shell, "软件更新", msg.ToString()))
+            if (ConfirmUpdate(shell, rel))
             {
                 shell.Settings.SkipUpdate = "";
                 SettingsStore.Save(shell.Settings);
@@ -296,6 +286,129 @@ namespace UwfTeacher
                 shell.Settings.SkipUpdate = rel.Ver;
                 SettingsStore.Save(shell.Settings);
             }
+        }
+
+        /// <summary>更新确认弹窗：宽高比例与主窗一致（1280x820 ≈ 720x460），更新内容放在圆角滚动框里，
+        /// 超长出滚动条；Markdown 粗标题 / 加粗 / 列表转成轻量排版，不再原样显示井号和星号。</summary>
+        private static bool ConfirmUpdate(WShell shell, Release rel)
+        {
+            string cur = WShell.ShortVersion;
+            Window w = new Window();
+            Grid body;
+            Wui.Frame(w, "软件更新", out body, 720, 460, false, true, true);
+            Wui.Center(w, shell);
+
+            Grid g = new Grid();
+            g.Margin = new Thickness(Wui.Space.Xxl, Wui.Space.Lg, Wui.Space.Xxl, Wui.Space.Xxl);
+            g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            g.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+            g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            body.Children.Add(g);
+
+            TextBlock head = Wui.Text("发现新版本 v" + rel.Ver + "（当前 v" + cur + "）", Wui.SizeH2, true, Wui.KText);
+            head.Margin = new Thickness(0, 0, 0, Wui.Space.Md);
+            g.Children.Add(head);
+
+            // 更新内容：圆角滚动框，内容按轻量 Markdown 排版（## 分节加粗、- 列表、**加粗**）
+            Border notesCard = new Border();
+            notesCard.CornerRadius = new CornerRadius(Wui.Radius.Card);
+            notesCard.BorderThickness = new Thickness(1);
+            notesCard.SetResourceReference(Border.BackgroundProperty, Wui.KCardSub);
+            notesCard.SetResourceReference(Border.BorderBrushProperty, Wui.KDivider);
+            notesCard.Padding = new Thickness(Wui.Space.Lg, Wui.Space.Md, Wui.Space.Lg, Wui.Space.Md);
+            Grid.SetRow(notesCard, 1);
+            ScrollViewer sv = new ScrollViewer();
+            sv.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+            StackPanel np = Wui.VStack();
+            sv.Content = np;
+            notesCard.Child = sv;
+            g.Children.Add(notesCard);
+            FillNotes(np, rel.Notes);
+
+            TextBlock tip = Wui.Wrap(Wui.Text(
+                "点「现在更新」自动下载安装包并安装，装完自动打开新版；点「稍后更新」本次版本不再提醒。",
+                Wui.SizeCap, false, Wui.KTextMut));
+            tip.LineHeight = 17;
+            tip.Margin = new Thickness(0, Wui.Space.Md, 0, 0);
+            Grid.SetRow(tip, 2);
+            g.Children.Add(tip);
+
+            StackPanel btns = Wui.HStack();
+            btns.HorizontalAlignment = HorizontalAlignment.Right;
+            btns.Margin = new Thickness(0, Wui.Space.Lg, 0, 0);
+            Grid.SetRow(btns, 3);
+            WinButton later = Wui.Button("稍后更新");
+            later.Padding = new Thickness(16, 7, 16, 8);
+            WinButton now = Wui.PrimaryButton("现在更新");
+            now.Padding = new Thickness(16, 7, 16, 8);
+            now.Margin = new Thickness(Wui.Space.Sm, 0, 0, 0);
+            btns.Children.Add(later);
+            btns.Children.Add(now);
+            g.Children.Add(btns);
+
+            bool ok = false;
+            now.Click += delegate { ok = true; w.Close(); };
+            later.Click += delegate { w.Close(); };
+            w.KeyDown += delegate(object s, System.Windows.Input.KeyEventArgs e)
+            {
+                if (e.Key == System.Windows.Input.Key.Escape) w.Close();
+            };
+            w.ShowDialog();
+            return ok;
+        }
+
+        /// <summary>把 release 说明的 Markdown 转成轻量排版：# 分节加粗、- 列表、**加粗**、链接取文字。</summary>
+        private static void FillNotes(StackPanel host, string md)
+        {
+            if (string.IsNullOrEmpty(md)) return;
+            string s = md.Replace("\r\n", "\n");
+            s = Regex.Replace(s, "<!--.*?-->", "", RegexOptions.Singleline);
+            s = Regex.Replace(s, "!\\[[^\\]]*\\]\\([^)]*\\)", "");     // 图片直接去掉
+            s = Regex.Replace(s, "\\[([^\\]]*)\\]\\([^)]*\\)", "$1");  // 链接只留文字
+            string[] lines = s.Split('\n');
+            bool firstBlock = true;
+            foreach (string raw in lines)
+            {
+                string line = raw.TrimEnd();
+                if (line.Trim().Length == 0) { firstBlock = true; continue; }
+                TextBlock t = new TextBlock();
+                t.TextWrapping = TextWrapping.Wrap;
+                t.SetResourceReference(TextBlock.ForegroundProperty, Wui.KText);
+                if (line.TrimStart().StartsWith("#"))
+                {
+                    // 分节标题：去掉井号，加粗，与上文空开一段
+                    t.FontSize = Wui.SizeBody;
+                    t.FontWeight = FontWeights.SemiBold;
+                    t.Margin = new Thickness(0, firstBlock ? 0 : Wui.Space.Md, 0, Wui.Space.Xs);
+                    FillRuns(t, Regex.Replace(line, "^\\s*#{1,6}\\s*", ""));
+                }
+                else
+                {
+                    t.FontSize = Wui.SizeCap;
+                    t.LineHeight = 18;
+                    t.Margin = new Thickness(0, 0, 0, 2);
+                    string body = line.TrimStart();
+                    if (body.StartsWith("- ") || body.StartsWith("* ")) body = "·  " + body.Substring(2);
+                    FillRuns(t, body);
+                }
+                host.Children.Add(t);
+                firstBlock = false;
+            }
+        }
+
+        /// <summary>按 ** 加粗分段填充文本行。</summary>
+        private static void FillRuns(TextBlock t, string line)
+        {
+            string[] parts = line.Split(new string[] { "**" }, StringSplitOptions.None);
+            for (int i = 0; i < parts.Length; i++)
+            {
+                if (parts[i].Length == 0) continue;
+                System.Windows.Documents.Run r = new System.Windows.Documents.Run(parts[i]);
+                if (i % 2 == 1) r.FontWeight = FontWeights.SemiBold;
+                t.Inlines.Add(r);
+            }
+            if (t.Inlines.Count == 0) t.Text = " ";
         }
 
         /// <summary>是否由安装包装出来的（目录里有 Inno 生成的卸载程序）。便携版没有，不能自动更新。</summary>
