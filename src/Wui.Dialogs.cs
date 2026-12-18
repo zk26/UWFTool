@@ -635,7 +635,7 @@ namespace UwfTeacher
             Title = title;
 
             Grid body;
-            Wui.Frame(this, title, out body, 500, 0, false);
+            Wui.Frame(this, title, out body, 500, 0, false, true, true);
             SizeToContent = SizeToContent.Height;
 
             StackPanel p = new StackPanel();

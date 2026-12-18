@@ -96,7 +96,8 @@ namespace UwfTeacher
 
         private class StepUi
         {
-            public Grid Row;
+            public FrameworkElement Row;
+            public Border RowCard;      // 整行软底（执行中蓝 / 完成绿），与「安装四步」样式一致
             public Border Pill;
         }
 
@@ -125,6 +126,9 @@ namespace UwfTeacher
 
         /// <summary>整个流程面板的内容（目标机器 / 来源 / 执行阶段 / 进度 / 按钮），嵌进页面用。</summary>
         public readonly StackPanel Body;
+
+        /// <summary>进度状态行（大号状态文字 + 空闲/执行中胶囊）：页面把它挂到页标题下方的醒目横幅里。</summary>
+        public Grid StatusRow;
 
         /// <summary>页面切换到本功能时刷新候选机器：带教师机总览里勾选的机器（没勾就带全部，默认不预选）。</summary>
         public void SetCandidates(List<Machine> machines, bool preselectChecked)
@@ -249,21 +253,21 @@ namespace UwfTeacher
             }
             body.Children.Add(phCard);
 
-            // ---------------- 进度 + 日志卡
-            StackPanel lgBody;
-            Border lgCard = Wui.Card("执行进度", out lgBody, null);
-            Grid progRow = new Grid();
-            progRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            progRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            _progressText = Wui.Text("就绪", Wui.SizeBody, false, Wui.KText);
+            // ---------------- 进度状态行：单独暴露给页面，放到页标题下方的醒目横幅里（页面负责挂载）
+            StatusRow = new Grid();
+            StatusRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            StatusRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            _progressText = Wui.Text("就绪", Wui.SizeH2, true, Wui.KText);
             _progressText.TextTrimming = TextTrimming.CharacterEllipsis;
             _progressText.VerticalAlignment = VerticalAlignment.Center;
-            progRow.Children.Add(_progressText);
+            StatusRow.Children.Add(_progressText);
             _busyPill = Wui.Pill("空闲", Wui.KTextMut, Wui.KCardSub);
             Grid.SetColumn(_busyPill, 1);
-            progRow.Children.Add(_busyPill);
-            lgBody.Children.Add(progRow);
+            StatusRow.Children.Add(_busyPill);
 
+            // ---------------- 执行进度卡（状态行已挪到页顶横幅，这里只留日志）
+            StackPanel lgBody;
+            Border lgCard = Wui.Card("执行进度", out lgBody, null);
             _log = Wui.MonoInput(true);
             _log.IsReadOnly = true;
             _log.IsReadOnlyCaretVisible = false;
@@ -271,9 +275,15 @@ namespace UwfTeacher
             _log.SetResourceReference(TextBox.BorderBrushProperty, Wui.KDivider);
             _log.FontSize = Wui.SizeTiny;
             _log.MaxHeight = 150;
-            _log.Margin = new Thickness(0, Wui.Space.Md, 0, 0);
             lgBody.Children.Add(_log);
             body.Children.Add(lgCard);
+
+            // 卡片统一间隙：与页面 AddCard 相同的 18px（更多功能页卡间不再紧贴）
+            foreach (object o in body.Children)
+            {
+                Border c = o as Border;
+                if (c != null && c.CornerRadius.TopLeft >= Wui.Radius.Card) c.Margin = new Thickness(0, 0, 0, Wui.Space.Md + 2);
+            }
 
             // ---------------- 底部动作条
             Grid foot = new Grid();
@@ -342,7 +352,13 @@ namespace UwfTeacher
             g.Children.Add(pill);
             StepUi ui = new StepUi();
             ui.Pill = pill;
-            ui.Row = g;
+            // 整行包一层圆角软底：执行中蓝底、完成绿底（对齐本机安装页「安装四步」样式）
+            Border rowCard = new Border();
+            rowCard.CornerRadius = new CornerRadius(Wui.Radius.Control);
+            rowCard.Padding = new Thickness(Wui.Space.Md, 4, Wui.Space.Md, 4);
+            rowCard.Child = g;
+            ui.RowCard = rowCard;
+            ui.Row = rowCard;
             return ui;
         }
 
@@ -1144,6 +1160,20 @@ namespace UwfTeacher
             else if (colorKey == Wui.KAccent) Wui.PillSet(step.Pill, text, Wui.KAccent, Wui.KAccentSoft);
             else if (colorKey == Wui.KRed) Wui.PillSet(step.Pill, text, Wui.KRed, Wui.KRedSoft);
             else Wui.PillSet(step.Pill, text, Wui.KTextMut, Wui.KCardSub);
+            SetRowBg(step, colorKey);
+        }
+
+        /// <summary>阶段行整行软底：颜色跟随状态（图三「安装四步」同款）。</summary>
+        private void SetRowBg(StepUi step, string colorKey)
+        {
+            if (step == null || step.RowCard == null) return;
+            string soft = null;
+            if (colorKey == Wui.KGreen) soft = Wui.KGreenSoft;
+            else if (colorKey == Wui.KAmber) soft = Wui.KAmberSoft;
+            else if (colorKey == Wui.KAccent) soft = Wui.KAccentSoft;
+            else if (colorKey == Wui.KRed) soft = Wui.KRedSoft;
+            if (soft != null) step.RowCard.SetResourceReference(Border.BackgroundProperty, soft);
+            else step.RowCard.Background = Brushes.Transparent;
         }
 
         private StepUi _runningStep;   // 当前执行中的阶段：Pill 显示旋转指示 + 完成/总数
@@ -1171,6 +1201,7 @@ namespace UwfTeacher
             _runDone = -1;
             _runTotal = 0;
             _runLabel = "执行中";
+            if (step.RowCard != null) step.RowCard.SetResourceReference(Border.BackgroundProperty, Wui.KAccentSoft);
             RefreshRunningPill();
         }
 

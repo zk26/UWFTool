@@ -247,6 +247,36 @@ namespace UwfTeacher
         public string PortDir = "";
         /// <summary>换壁纸页上次选择的图片路径，下次打开直接预填。</summary>
         public string WallpaperPath = "";
+        /// <summary>点关闭按钮的行为：0=每次询问 1=直接最小化到托盘常驻 2=直接退出。</summary>
+        public int CloseAction;
+        /// <summary>启动时不检查更新（默认 false = 每次启动检查一次）。</summary>
+        public bool NoUpdateCheck;
+        /// <summary>自定义强调色（#RRGGBB；空 = 主题默认）。</summary>
+        public string AccentHex = "";
+        /// <summary>自定义侧栏底色（空 = 主题默认）。</summary>
+        public string SidebarHex = "";
+        /// <summary>自定义顶栏底色（空 = 主题默认，与卡片同色）。</summary>
+        public string TopBarHex = "";
+        /// <summary>自定义侧栏文字颜色（空 = 主题默认）。</summary>
+        public string SideTextHex = "";
+        /// <summary>侧栏宽度 180–280（px）。</summary>
+        public int SidebarWidth = 216;
+        /// <summary>顶栏高度 48–80（px）。</summary>
+        public int TopBarHeight = 62;
+        /// <summary>侧栏不透明度 30–100（%）；有背景图时才看得出效果。</summary>
+        public int SidebarOpacity = 100;
+        /// <summary>顶栏不透明度 30–100（%）；有背景图时才看得出效果。</summary>
+        public int TopOpacity = 100;
+        /// <summary>自定义页面底色（空 = 主题默认）。</summary>
+        public string BgHex = "";
+        /// <summary>自定义正文颜色（空 = 主题默认）。</summary>
+        public string TextHex = "";
+        /// <summary>背景图路径（空 = 无背景图，铺在内容区卡片后面）。</summary>
+        public string BgImage = "";
+        /// <summary>背景图不透明度 5–40（%）。</summary>
+        public int BgOpacity = 12;
+        /// <summary>卡片不透明度 30–100（%）；100 = 不透明。有背景图时才能看出效果。</summary>
+        public int CardOpacity = 100;
     }
 
     public static class Paths
@@ -373,6 +403,23 @@ namespace UwfTeacher
                 s.DiskWarnMb = ClampInt(ParseInt(Node(root, "diskwarn"), 6144), 0, 65536);
                 s.DiskCritMb = ClampInt(ParseInt(Node(root, "diskcrit"), 7680), 0, 65536);
                 s.PortDir = Node(root, "portdir");
+                s.WallpaperPath = Node(root, "wallpaper");
+                s.CloseAction = ClampInt(ParseInt(Node(root, "closeaction"), 0), 0, 2);
+                s.NoUpdateCheck = Node(root, "noupdcheck") == "1";
+                s.AccentHex = Node(root, "accent");
+                s.SidebarHex = Node(root, "sidebarhex");
+                s.TopBarHex = Node(root, "topbarhex");
+                s.SideTextHex = Node(root, "sidetexthex");
+                s.SidebarWidth = ClampInt(ParseInt(Node(root, "sidebarwidth"), 216), 180, 280);
+                s.TopBarHeight = ClampInt(ParseInt(Node(root, "topbarheight"), 62), 48, 80);
+                int legacyBar = ClampInt(ParseInt(Node(root, "baropacity"), 100), 30, 100);
+                s.SidebarOpacity = ClampInt(ParseInt(Node(root, "sidebaropacity"), legacyBar), 30, 100);
+                s.TopOpacity = ClampInt(ParseInt(Node(root, "topopacity"), legacyBar), 30, 100);
+                s.BgHex = Node(root, "bghex");
+                s.TextHex = Node(root, "texthex");
+                s.BgImage = Node(root, "bgimage");
+                s.BgOpacity = ClampInt(ParseInt(Node(root, "bgopacity"), 12), 5, 40);
+                s.CardOpacity = ClampInt(ParseInt(Node(root, "cardopacity"), 100), 30, 100);
                 string enc = Node(root, "password");
                 if (enc.Length > 0)
                 {
@@ -427,6 +474,22 @@ namespace UwfTeacher
                     w.WriteElementString("diskwarn", ClampInt(s.DiskWarnMb, 0, 65536).ToString(CultureInfo.InvariantCulture));
                     w.WriteElementString("diskcrit", ClampInt(s.DiskCritMb, 0, 65536).ToString(CultureInfo.InvariantCulture));
                     w.WriteElementString("portdir", s.PortDir ?? "");
+                    w.WriteElementString("wallpaper", s.WallpaperPath ?? "");
+                    w.WriteElementString("closeaction", s.CloseAction.ToString(CultureInfo.InvariantCulture));
+                    w.WriteElementString("noupdcheck", s.NoUpdateCheck ? "1" : "0");
+                    w.WriteElementString("accent", s.AccentHex ?? "");
+                    w.WriteElementString("sidebarhex", s.SidebarHex ?? "");
+                    w.WriteElementString("topbarhex", s.TopBarHex ?? "");
+                    w.WriteElementString("sidetexthex", s.SideTextHex ?? "");
+                    w.WriteElementString("sidebarwidth", s.SidebarWidth.ToString(CultureInfo.InvariantCulture));
+                    w.WriteElementString("topbarheight", s.TopBarHeight.ToString(CultureInfo.InvariantCulture));
+                    w.WriteElementString("sidebaropacity", s.SidebarOpacity.ToString(CultureInfo.InvariantCulture));
+                    w.WriteElementString("topopacity", s.TopOpacity.ToString(CultureInfo.InvariantCulture));
+                    w.WriteElementString("bghex", s.BgHex ?? "");
+                    w.WriteElementString("texthex", s.TextHex ?? "");
+                    w.WriteElementString("bgimage", s.BgImage ?? "");
+                    w.WriteElementString("bgopacity", s.BgOpacity.ToString(CultureInfo.InvariantCulture));
+                    w.WriteElementString("cardopacity", s.CardOpacity.ToString(CultureInfo.InvariantCulture));
                     w.WriteEndElement();
                     w.WriteEndDocument();
                 }

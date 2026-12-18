@@ -26,6 +26,10 @@ namespace UwfTeacher
             StackPanel stack = PageStack();
             page.Children.Add(Wui.Scroll(stack));
 
+            // ---------------- 执行状态卡（本页没有标题位，单独加一张醒目的进度卡在最前面）
+            _wpFlow = new WInstallWizard(this, _settings, TargetFor, true, false);
+            _wpFlow.WallpaperPathProvider = delegate { return _wpPath.Text; };
+            _wpFlow.WallpaperStyleProvider = delegate { return _wpStyle.SelectedIndex; };
             // ---------------- 壁纸来源卡
             StackPanel sBody;
             Border src = Wui.Card("壁纸来源", out sBody, null);
@@ -104,9 +108,6 @@ namespace UwfTeacher
             AddCard(stack, src);
 
             // ---------------- 执行流程（6 阶段，与安装/卸载共用；壁纸用上面卡片里的选择）
-            _wpFlow = new WInstallWizard(this, _settings, TargetFor, true, false);
-            _wpFlow.WallpaperPathProvider = delegate { return _wpPath.Text; };
-            _wpFlow.WallpaperStyleProvider = delegate { return _wpStyle.SelectedIndex; };
             // 流程执行期间：壁纸来源卡一起变灰，避免执行中改路径/适应方式
             _wpFlow.RunningChanged = delegate(bool running) { src.IsEnabled = !running; };
             stack.Children.Add(_wpFlow);   // 加整个向导控件（Body 已是它的逻辑子元素，不能重复挂到页面）

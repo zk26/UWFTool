@@ -122,6 +122,7 @@ namespace UwfTeacher
             _fileList = new ListBox();
             _fileList.Height = 230;
             _fileList.Margin = new Thickness(0, Wui.Space.Md, 0, 0);
+            _fileList.Style = (Style)Application.Current.Resources["LogBox"];
             _fileList.ItemContainerStyle = (Style)Application.Current.Resources["LbItem"];
             _fileList.HorizontalContentAlignment = HorizontalAlignment.Stretch;
             _fileList.SetResourceReference(Panel.BackgroundProperty, Wui.KCardSub);
@@ -260,6 +261,7 @@ namespace UwfTeacher
             _regList = new ListBox();
             _regList.Height = 180;
             _regList.Margin = new Thickness(0, Wui.Space.Md, 0, 0);
+            _regList.Style = (Style)Application.Current.Resources["LogBox"];
             _regList.ItemContainerStyle = (Style)Application.Current.Resources["LbItem"];
             _regList.HorizontalContentAlignment = HorizontalAlignment.Stretch;
             _regList.SetResourceReference(Panel.BackgroundProperty, Wui.KCardSub);
@@ -563,7 +565,8 @@ namespace UwfTeacher
         {
             Grid g = new Grid();
             // 平铺列：类型名 | 上限标签 | 输入 | 警告标签 | 输入 | 危险标签 | 输入 | 弹性
-            // 不要把输入框包进子面板再挂一次——WPF 元素只能有一个逻辑父级
+            // 八列一个都不能少：少一列会让类型名和「上限」标签挤进同一列叠字
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -578,9 +581,9 @@ namespace UwfTeacher
             Grid.SetColumn(nm, 0);
             g.Children.Add(nm);
 
-            size = NumField(g, 1, "上限");
-            warn = NumField(g, 3, "警告");
-            crit = NumField(g, 5, "危险");
+            size = NumField(g, 2, "上限");
+            warn = NumField(g, 4, "警告");
+            crit = NumField(g, 6, "危险");
             return g;
         }
 

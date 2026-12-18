@@ -18,11 +18,9 @@ namespace UwfTeacher
             StackPanel stack = PageStack();
             page.Children.Add(Wui.Scroll(stack));
 
-            StackPanel sBody;
-            Border src = Wui.Card("把软件批量装进学生机（重启后不丢）", out sBody, null);
-            AddCard(stack, src);
-
             _installFlow = new WInstallWizard(this, _settings, TargetFor, false, false);
+            // 进度状态横幅：单独一张卡放最前面（与其他功能页一致）
+            AddCard(stack, StatusBanner(_installFlow.StatusRow));
             stack.Children.Add(_installFlow);   // 加整个向导控件（Body 已是它的逻辑子元素，不能重复挂到页面）
             return page;
         }
@@ -33,16 +31,14 @@ namespace UwfTeacher
             StackPanel stack = PageStack();
             page.Children.Add(Wui.Scroll(stack));
 
-            StackPanel sBody;
-            Border src = Wui.Card("批量卸载学生机上的软件", out sBody, null);
-            AddCard(stack, src);
-
             _uninstallFlow = new WUninstallWizard(this, _settings, TargetFor);
+            // 进度状态横幅：单独一张卡放最前面（与其他功能页一致）
+            AddCard(stack, StatusBanner(_uninstallFlow.StatusRow));
             stack.Children.Add(_uninstallFlow);
             return page;
         }
 
-        /// <summary>切到这四个流程页时刷新候选机器：机房总览勾了机器就带勾选的，否则带全量（默认不预选）。</summary>
+        /// <summary>切到批量流程页时刷新候选机器：机房总览勾了机器就带勾选的，否则带全量（默认不预选）。</summary>
         private void RefreshFlowPages()
         {
             List<Machine> checkedM = CheckedMachines();
@@ -53,6 +49,9 @@ namespace UwfTeacher
             if (_installFlow != null) _installFlow.SetCandidates(list, pre);
             if (_uninstallFlow != null) _uninstallFlow.SetCandidates(list, pre);
             if (_ipFlow != null) _ipFlow.SetCandidates(list, pre);
+            if (_drvFlow != null) _drvFlow.SetCandidates(list, pre);
+            if (_cmdPage != null) _cmdPage.SetCandidates(list, pre);
+            if (_cleanFlow != null) _cleanFlow.SetCandidates(list, pre);
         }
     }
 }

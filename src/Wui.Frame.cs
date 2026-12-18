@@ -22,7 +22,7 @@ namespace UwfTeacher
         /// 分层窗口 + BlurRadius 26 的 DropShadowEffect 会让整窗每帧 CPU 合成，大窗很卡。
         /// </summary>
         public static void Frame(Window w, string title, out Grid body, double width, double height,
-                                 bool resizable, bool shadow = true)
+                                 bool resizable, bool shadow = true, bool whiteBg = false)
         {
             w.WindowStyle = WindowStyle.None;
             w.Width = width;
@@ -52,7 +52,10 @@ namespace UwfTeacher
             Border card = new Border();
             card.CornerRadius = new CornerRadius(Radius.Card + 2);
             card.BorderThickness = new Thickness(1);
-            card.SetResourceReference(Border.BackgroundProperty, KCard);
+            // 弹窗永远实底：卡片透明度开了背景图后 KCard 会变半透明，弹窗会被透花（关闭确认、扫描弹窗等）
+            // whiteBg：部分弹窗要求纯白底（关闭确认、等待进度）；暗色主题仍走 KCardSub，白底会晃眼
+            if (whiteBg && !Dark) card.Background = Brushes.White;
+            else card.SetResourceReference(Border.BackgroundProperty, KCardSub);
             card.SetResourceReference(Border.BorderBrushProperty, KBorder);
 
             if (shadow)
@@ -187,11 +190,17 @@ namespace UwfTeacher
         private static bool Ask(Window owner, string title, string text, string okText,
                                 bool danger, string cancelText)
         {
+            return Ask(owner, title, text, okText, danger, cancelText, false);
+        }
+
+        private static bool Ask(Window owner, string title, string text, string okText,
+                                bool danger, string cancelText, bool whiteBg)
+        {
             Window w = new Window();
             w.Title = title;
             Center(w, owner);
             Grid body;
-            Frame(w, title, out body, 460, 0, false);
+            Frame(w, title, out body, 460, 0, false, true, whiteBg);
             w.SizeToContent = SizeToContent.Height;
 
             StackPanel p = new StackPanel();
@@ -232,9 +241,10 @@ namespace UwfTeacher
         }
 
         /// <summary>两个正面选项的二选一弹窗（如「现在重启 / 一会重启」）。关窗 / Esc 算取消（第二个选项）。</summary>
+        /// <summary>双选弹窗（左确认右取消的白底样式）：关闭程序 / 退出确认等。</summary>
         public static bool ConfirmChoice(Window owner, string title, string text, string okText, string cancelText)
         {
-            return Ask(owner, title, text, okText, false, cancelText);
+            return Ask(owner, title, text, okText, false, cancelText, true);
         }
 
         public static bool ConfirmDanger(Window owner, string title, string text, string okText)
@@ -331,6 +341,7 @@ namespace UwfTeacher
             private readonly Border _face;
             private readonly TextBlock _label;
             private readonly Popup _popup;
+            private Border _popCard;       // 下拉弹层卡片（打开时按选择框宽度撑开）
             private readonly ListBox _list;
             private string[] _items = new string[0];
 
@@ -370,19 +381,22 @@ namespace UwfTeacher
                 _popup.PlacementTarget = _face;
                 _popup.StaysOpen = false;
                 _popup.AllowsTransparency = true;
-                Border popCard = new Border();
-                popCard.Margin = new Thickness(0, 4, 0, 0);
-                popCard.CornerRadius = new CornerRadius(Radius.Control);
-                popCard.BorderThickness = new Thickness(1);
-                popCard.SetResourceReference(Border.BackgroundProperty, KCard);
-                popCard.SetResourceReference(Border.BorderBrushProperty, KBorder);
-                popCard.Effect = new DropShadowEffect { BlurRadius = 14, ShadowDepth = 1, Opacity = Dark ? 0.5 : 0.16, Color = Colors.Black };
+                _popCard = new Border();
+                _popCard.Margin = new Thickness(0, 4, 0, 0);
+                _popCard.CornerRadius = new CornerRadius(Radius.Control + 2);
+                _popCard.BorderThickness = new Thickness(1);
+                _popCard.SetResourceReference(Border.BackgroundProperty, KCard);
+                _popCard.SetResourceReference(Border.BorderBrushProperty, KBorder);
+                _popCard.Effect = new DropShadowEffect { BlurRadius = 14, ShadowDepth = 1, Opacity = Dark ? 0.5 : 0.16, Color = Colors.Black };
+                // 弹层内四周留白：条目的圆角悬浮块不顶到卡片边上，看着不挤
+                _popCard.Padding = new Thickness(4);
                 _list = new ListBox();
                 _list.Style = null;
                 _list.ItemContainerStyle = (Style)Application.Current.Resources["LbItem"];
                 _list.SetResourceReference(ListBox.BackgroundProperty, KCard);
                 _list.SetResourceReference(ListBox.ForegroundProperty, KText);
-                _list.MaxHeight = 240;
+                _list.BorderThickness = new Thickness(0);
+                _list.MaxHeight = 300;
                 _list.PreviewMouseLeftButtonUp += delegate
                 {
                     if (_list.SelectedIndex >= 0)
@@ -394,8 +408,8 @@ namespace UwfTeacher
                         if (h != null) h();
                     }
                 };
-                popCard.Child = _list;
-                _popup.Child = popCard;
+                _popCard.Child = _list;
+                _popup.Child = _popCard;
 
                 _face.MouseLeftButtonUp += delegate
                 {
@@ -403,6 +417,8 @@ namespace UwfTeacher
                     else
                     {
                         _list.SelectedIndex = SelectedIndex;
+                        // 弹层宽度跟住选择框（不窄于它），长列表最多 300px 高出滚动条
+                        _popCard.MinWidth = Math.Max(0, _face.ActualWidth);
                         _popup.IsOpen = true;
                     }
                 };

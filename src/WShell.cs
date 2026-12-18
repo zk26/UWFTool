@@ -30,19 +30,21 @@ namespace UwfTeacher
         private bool _localLoaded;
         private bool _closed;
         public bool SuppressStartupRefresh;
-        public int PageCount { get { return 14; } }
+        public int PageCount { get { return 18; } }
 
         private static readonly string[] _pageNames =
         {
-            "机房总览", "机器清单", "母盘放行检查", "本机状态", "本机安装", "排除管理", "磁盘与缓存", "操作日志", "安装软件", "卸载软件", "换壁纸", "创建快捷图标", "改静态IP", "关于"
+            "机房总览", "机器清单", "母盘放行检查", "本机状态", "本机安装", "排除管理", "磁盘与缓存", "操作日志", "安装软件", "卸载软件", "换壁纸", "创建快捷图标", "改静态IP", "打驱动", "执行命令", "删除文件", "关于", "设置"
         };
         private static readonly string[] _pageIcons =
         {
-            "monitor", "fleet", "shield", "home", "wrench", "gear", "database", "log", "package", "trash", "image", "link", "ip", "info"
+            "monitor", "fleet", "shield", "home", "wrench", "gear", "database", "log", "package", "trash", "image", "link", "ip", "chip", "terminal", "filex", "info", "gear"
         };
 
         // ------------------------------------------------------------------ UI 引用
         private Grid _toastHost;
+        private Image _bgImg;          // 自定义背景图（内容区后面）
+        private Border _shellCard;     // 外壳卡片（设背景图时其底色要透出图片）
         private Grid[] _pages;
         private WinButton[] _nav;
         private Path[] _navIcons;
@@ -99,6 +101,8 @@ namespace UwfTeacher
         {
             _settings = SettingsStore.Load();
             Wui.SetTheme(_settings.ThemeDark);
+            // 用户自定义颜色（强调色/侧栏/底色/文字）在主题之上重放
+            Wui.Customize(_settings.AccentHex, _settings.SidebarHex, _settings.BgHex, _settings.TextHex, _settings.TopBarHex, _settings.SideTextHex);
 
             Title = "UWFtool · UWF 远程管理";
             Width = 1280;
@@ -154,8 +158,8 @@ namespace UwfTeacher
                 if (SuppressStartupRefresh) return;
                 if (_fleet.Count > 0) RefreshFleet(false);
                 else ReloadState(false);
-                // 启动后台检查新版本：有更新 → 版本号红点 + 提醒（现在更新 / 稍后更新）
-                Updater.StartupCheck(this);
+                // 启动后台检查新版本（设置里可关）：有更新 → 版本号红点 + 提醒（现在更新 / 稍后更新）
+                if (!_settings.NoUpdateCheck) Updater.StartupCheck(this);
             };
             PreviewKeyDown += delegate(object s, KeyEventArgs e)
             {
@@ -168,18 +172,45 @@ namespace UwfTeacher
             StateChanged += delegate { SyncWindowChrome(); };
             Closing += delegate(object s, System.ComponentModel.CancelEventArgs e)
             {
-                // 批量任务进行中点 X：确认后立刻退出，后台收尾自己继续
-                bool flowRunning = FlowRunningOnPage(8) || FlowRunningOnPage(9) || FlowRunningOnPage(10) || FlowRunningOnPage(11) || FlowRunningOnPage(12);
+                // 批量任务进行中点 X：确认后立刻退出，后台收尾自己继续（托盘常驻也看不到进度）
+                bool flowRunning = FlowRunningOnPage(8) || FlowRunningOnPage(9) || FlowRunningOnPage(10) || FlowRunningOnPage(11) || FlowRunningOnPage(12) || FlowRunningOnPage(13) || FlowRunningOnPage(14) || FlowRunningOnPage(15);
                 if ((_runner != null && _runner.Running) || flowRunning)
                 {
-                    if (!Wui.ConfirmDanger(this, "退出",
+                    if (!_realExit && !Wui.ConfirmDanger(this, "退出",
                         "还有批量任务在执行，确定退出吗？\r\n已经发到学生机的操作会在后台继续，不会因此中断。", "退出"))
                     {
                         e.Cancel = true;
                         return;
                     }
-                    _runner.Cancel();
+                    if (_runner != null) _runner.Cancel();
+                    _realExit = true;
                 }
+                else if (!_realExit && _settings.CloseAction == 1)
+                {
+                    // 设置里选了「直接最小化到托盘」：不询问
+                    HideToTray();
+                    e.Cancel = true;
+                    return;
+                }
+                else if (!_realExit && _settings.CloseAction == 0)
+                {
+                    // 默认：每次询问去托盘常驻还是真退出（退出键在右侧、托盘键在左侧）
+                    bool exit = Wui.ConfirmChoice(this, "关闭 UWFtool",
+                        "要最小化到系统托盘常驻，还是直接退出？",
+                        "直接退出", "最小化到托盘");
+                    if (!exit)
+                    {
+                        HideToTray();
+                        e.Cancel = true;
+                        return;
+                    }
+                    _realExit = true;
+                }
+                else
+                {
+                    _realExit = true;
+                }
+                DisposeTray();
                 Log.Added -= OnLogAdded;
             };
             Closed += delegate
@@ -208,8 +239,17 @@ namespace UwfTeacher
             Grid root = new Grid();
             _toastHost = root;
 
+            // 背景图（设置里可选）：铺在内容区后面，侧栏和卡片仍是实底保证可读
+            _bgImg = new Image();
+            _bgImg.Stretch = Stretch.UniformToFill;
+            _bgImg.HorizontalAlignment = HorizontalAlignment.Center;
+            _bgImg.VerticalAlignment = VerticalAlignment.Center;
+            _bgImg.Visibility = Visibility.Collapsed;
+            root.Children.Add(_bgImg);
+
             // 圆角卡片（非透明窗口：直接铺满，系统提供窗口边框/阴影）
             Border card = new Border();
+            _shellCard = card;
             card.CornerRadius = new CornerRadius(Wui.Radius.Card + 2);
             card.BorderThickness = new Thickness(1);
             card.SetResourceReference(Border.BackgroundProperty, Wui.KBg);
@@ -218,7 +258,7 @@ namespace UwfTeacher
             root.Children.Add(card);
 
             Grid shell = new Grid();
-            shell.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(216) });
+            shell.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(216) });   // 侧栏固定宽
             shell.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             card.Child = shell;
 
@@ -235,27 +275,29 @@ namespace UwfTeacher
             Grid.SetColumn(content, 1);
 
             Content = root;
+            ApplyBgImage();   // 恢复上次设置的背景图
         }
 
         private Grid BuildSidebar()
         {
             Grid side = new Grid();
+            side.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });  // 品牌区：固定不滚
             side.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
             side.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             side.SetResourceReference(Panel.BackgroundProperty, Wui.KSidebar);
             side.MouseLeftButtonDown += DragWindowHandler;
 
-            StackPanel top = new StackPanel();
-            top.SetValue(Grid.RowProperty, 0);
-
-            // 品牌区
+            // 品牌区（固定在第 0 行，不随导航滚动）
             StackPanel brand = Wui.HStack();
             brand.Margin = new Thickness(18, 18, 0, 0);
             brand.Children.Add(Wui.AppLogo(26));
             TextBlock brandName = Wui.Text("UWFtool", Wui.SizeH2, true, Wui.KSidebarText);
             brandName.Margin = new Thickness(Wui.Space.Md, 0, 0, 0);
             brand.Children.Add(brandName);
-            top.Children.Add(brand);
+            side.Children.Add(brand);
+
+            // 导航区：第 1 行，可滚动
+            StackPanel top = new StackPanel();
 
             top.Children.Add(SideDivider(Wui.Space.Lg));
 
@@ -281,14 +323,25 @@ namespace UwfTeacher
             top.Children.Add(MakeNav(10));
             top.Children.Add(MakeNav(11));
             top.Children.Add(MakeNav(12));
-            top.Children.Add(GroupLabel("其他"));
             top.Children.Add(MakeNav(13));
+            top.Children.Add(MakeNav(14));
+            top.Children.Add(MakeNav(15));
+            top.Children.Add(GroupLabel("其他"));
+            top.Children.Add(MakeActionNav("设置", "gear", delegate { SelectPage(17); }));
+            top.Children.Add(MakeNav(16));
 
-            side.Children.Add(top);
+            // 侧栏项多（17 页）：矮窗口下放不下要能上下滚动，否则「关于」等项被截掉够不着。
+            // 注意 top 只能挂进 ScrollViewer 一个父级（重复挂会抛“必须断开与当前父 Visual 的连接”）
+            ScrollViewer sideSv = new ScrollViewer();
+            sideSv.SetValue(Grid.RowProperty, 1);
+            sideSv.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+            sideSv.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
+            sideSv.Content = top;
+            side.Children.Add(sideSv);
 
-            // 底部版本
+            // 底部版本（固定在第 2 行）
             StackPanel foot = new StackPanel();
-            foot.SetValue(Grid.RowProperty, 1);
+            foot.SetValue(Grid.RowProperty, 2);
             foot.Children.Add(SideDivider(Wui.Space.Sm));
             TextBlock footer = Wui.Text("v" + ShortVersion + " · F5 刷新", Wui.SizeTiny, false, Wui.KSidebarMut);
             footer.Margin = new Thickness(18, 8, 0, 14);
@@ -315,6 +368,16 @@ namespace UwfTeacher
         }
 
         private WinButton MakeNav(int index)
+        {
+            WinButton b = MakeActionNav(_pageNames[index], _pageIcons[index], delegate { SelectPage(index); });
+            _nav[index] = b;
+            _navIcons[index] = (Path)((StackPanel)b.Content).Children[0];
+            _navTexts[index] = (TextBlock)((StackPanel)b.Content).Children[1];
+            return b;
+        }
+
+        /// <summary>侧栏导航按钮（无页面绑定的动作项也用它，如「设置」）：hover 高亮 + 图标 + 文字。</summary>
+        private WinButton MakeActionNav(string text, string iconKey, Action onClick)
         {
             WinButton b = new WinButton();
             b.Cursor = Cursors.Hand;
@@ -365,17 +428,13 @@ namespace UwfTeacher
             b.Template = tpl;
 
             StackPanel p = Wui.HStack();
-            Path ic = Wui.Icon(_pageIcons[index], Wui.KSidebarMut, 15);
+            Path ic = Wui.Icon(iconKey, Wui.KSidebarMut, 15);
             p.Children.Add(ic);
-            TextBlock tx = Wui.Text(_pageNames[index], Wui.SizeBody, false, Wui.KSidebarMut);
+            TextBlock tx = Wui.Text(text, Wui.SizeBody, false, Wui.KSidebarMut);
             tx.Margin = new Thickness(Wui.Space.Md, 0, 0, 0);
             p.Children.Add(tx);
             b.Content = p;
-            b.Click += delegate { SelectPage(index); };
-
-            _nav[index] = b;
-            _navIcons[index] = ic;
-            _navTexts[index] = tx;
+            b.Click += delegate { onClick(); };
             return b;
         }
 
@@ -404,7 +463,7 @@ namespace UwfTeacher
 
             // ---- 顶栏
             Grid top = new Grid();
-            top.Height = 62;
+            top.Height = 62;   // 顶栏固定高
             top.SetValue(Grid.RowProperty, 0);
             _topBar = top;
             top.MouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e)
@@ -424,7 +483,7 @@ namespace UwfTeacher
             top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            top.SetResourceReference(Panel.BackgroundProperty, Wui.KCard);
+            top.SetResourceReference(Panel.BackgroundProperty, Wui.KTopBar);
             content.Children.Add(top);
 
             // 顶栏底部分隔线
@@ -562,7 +621,7 @@ namespace UwfTeacher
             _pageHost.SetValue(Grid.RowProperty, 1);
             content.Children.Add(_pageHost);
 
-            _pages = new Grid[14];
+            _pages = new Grid[18];
             _pages[0] = BuildFleetPage();
             _pages[1] = BuildInventoryPage();
             _pages[2] = BuildMasterCheckPage();
@@ -576,7 +635,11 @@ namespace UwfTeacher
             _pages[10] = BuildWallpaperPage();
             _pages[11] = BuildShortcutPage();
             _pages[12] = BuildIpPage();
-            _pages[13] = BuildAboutPage();
+            _pages[13] = BuildDriverPage();
+            _pages[14] = BuildCmdPage();
+            _pages[15] = BuildCleanPage();
+            _pages[16] = BuildAboutPage();
+            _pages[17] = BuildSettingsPage();
             for (int i = 0; i < _pages.Length; i++)
             {
                 _pages[i].Visibility = i == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -589,7 +652,7 @@ namespace UwfTeacher
         private Grid _pageHost;
         private int _currentPage;
 
-        /// <summary>四个批量功能页（安装 / 卸载 / 壁纸 / 快捷）是否正在执行自动流程。</summary>
+        /// <summary>批量功能页（安装 / 卸载 / 壁纸 / 快捷 / 改IP / 打驱动 / 执行命令 / 删除文件）是否正在执行自动流程。</summary>
         private bool FlowRunningOnPage(int page)
         {
             switch (page)
@@ -599,6 +662,9 @@ namespace UwfTeacher
                 case 10: return _wpFlow != null && _wpFlow.IsRunning;
                 case 11: return _scFlow != null && _scFlow.IsRunning;
                 case 12: return _ipFlow != null && _ipFlow.IsRunning;
+                case 13: return _drvFlow != null && _drvFlow.IsRunning;
+                case 14: return _cmdPage != null && _cmdPage.IsRunning;
+                case 15: return _cleanFlow != null && _cleanFlow.IsRunning;
                 default: return false;
             }
         }
@@ -630,7 +696,7 @@ namespace UwfTeacher
                 ReloadState(false);
             }
             if (index == 1) RefreshInventory();
-            if (index >= 8 && index <= 12) RefreshFlowPages();
+            if (index >= 8 && index <= 15) RefreshFlowPages();
             if (index == 2)
             {
                 if (MasterAudit.HasFresh) ShowCachedMasterCheck();
@@ -1022,6 +1088,7 @@ namespace UwfTeacher
             StackPanel body;
             Border card = Wui.Card("操作日志", out body, Wui.KAccent);
             _logList = new ListBox();
+            _logList.Style = (Style)Application.Current.Resources["LogBox"];
             _logList.ItemContainerStyle = (Style)Application.Current.Resources["LbItem"];
             _logList.Height = 330;
             _logList.HorizontalContentAlignment = HorizontalAlignment.Stretch;
@@ -1427,6 +1494,17 @@ namespace UwfTeacher
         {
             card.Margin = new Thickness(0, 0, 0, Wui.Space.Md + 2);
             stack.Children.Add(card);
+        }
+
+        /// <summary>进度横幅：把流程面板的状态行包进一张醒目的强调色卡片（放大字号 + 强调色底），放页标题正下方。</summary>
+        private static Border StatusBanner(FrameworkElement statusRow)
+        {
+            Border b = new Border();
+            b.CornerRadius = new CornerRadius(Wui.Radius.Control);
+            b.Padding = new Thickness(Wui.Space.Lg, Wui.Space.Md + 2, Wui.Space.Lg, Wui.Space.Md + 2);
+            b.SetResourceReference(Border.BackgroundProperty, Wui.KAccentSoft);
+            b.Child = statusRow;
+            return b;
         }
 
         private static System.Windows.Setter NamedSet(string targetName, DependencyProperty p, object v)

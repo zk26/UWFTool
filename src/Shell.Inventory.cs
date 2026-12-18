@@ -4,6 +4,7 @@ using System.IO;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using WinButton = System.Windows.Controls.Button;
@@ -23,6 +24,9 @@ namespace UwfTeacher
         private TextBlock _invCount;
         private Border _credHost;
         private WinButton _acctBtn;
+        private int _invSortCol = -1;   // 当前排序列（-1 = 未排序）
+        private bool _invSortAsc = true;
+        private static readonly string[] InvSortNames = { "名称", "地址", "分组", "备注" };
 
         // ------------------------------------------------------------------ page
 
@@ -221,6 +225,18 @@ namespace UwfTeacher
                 {
                     if (!_invList.SelectedItems.Contains(item)) _invList.SelectedItems.Add(item);
                 });
+            // 表头交互：双击表头按该列排序（再双击换方向）；按住表头中部左右拖 = 调列宽
+            _invList.AddHandler(Thumb.DragStartedEvent, new DragStartedEventHandler(InvHeadDragStart));
+            _invList.AddHandler(Thumb.DragDeltaEvent, new DragDeltaEventHandler(InvHeadDragDelta));
+            _invList.PreviewMouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e)
+            {
+                if (e.ClickCount != 2) return;
+                GridViewColumnHeader hd = InvHeadOf(e.OriginalSource);
+                if (hd == null || hd.Column == null) return;
+                e.Handled = true;   // 第二击不传给拖拽把手，免得误触发拖动
+                int col = _invView.Columns.IndexOf(hd.Column);
+                if (col >= 0) SortInventory(col);
+            };
             // 右键菜单：选中有编辑/体检/复制/删除；空白处给添加入口
             _invList.ContextMenuOpening += delegate(object s, ContextMenuEventArgs e)
             {
@@ -323,6 +339,80 @@ namespace UwfTeacher
             return new Thickness(12, 5, 12, 6);
         }
 
+        // ------------------------------------------------------------------ 表头：双击排序 / 拖动调宽
+
+        /// <summary>从事件源向上找所属的表头（模板里嵌着文本和拖拽把手，得逐层往外找）。</summary>
+        private static GridViewColumnHeader InvHeadOf(object src)
+        {
+            DependencyObject d = src as DependencyObject;
+            while (d != null && !(d is GridViewColumnHeader)) d = VisualTreeHelper.GetParent(d);
+            return d as GridViewColumnHeader;
+        }
+
+        /// <summary>拖动开始：记下列宽起点（拖动量是累计值，起点算错宽度会漂）。</summary>
+        private void InvHeadDragStart(object s, DragStartedEventArgs e)
+        {
+            GridViewColumnHeader head = InvHeadOf(e.OriginalSource);
+            if (head == null || head.Column == null) return;
+            ((Thumb)e.OriginalSource).Tag = head.ActualWidth;
+        }
+
+        /// <summary>按住表头任意位置横向拖 = 调列宽，最小 36px。</summary>
+        private void InvHeadDragDelta(object s, DragDeltaEventArgs e)
+        {
+            Thumb t = e.OriginalSource as Thumb;
+            GridViewColumnHeader head = InvHeadOf(t);
+            if (t == null || head == null || head.Column == null || !(t.Tag is double)) return;
+            double w = (double)t.Tag + e.HorizontalChange;
+            if (w < 36) w = 36;
+            head.Column.Width = w;
+        }
+
+        /// <summary>双击表头排序：按列值重排清单，键相同保持原相对顺序；同列再双击换方向。</summary>
+        private void SortInventory(int col)
+        {
+            if (_fleet.Count == 0) { _invSortCol = col; _invSortAsc = true; MarkInvSortHeader(); return; }
+            if (col == _invSortCol) _invSortAsc = !_invSortAsc;
+            else { _invSortCol = col; _invSortAsc = true; }
+
+            Machine[] arr = _fleet.ToArray();
+            string[] keys = new string[arr.Length];
+            for (int i = 0; i < arr.Length; i++) keys[i] = InvSortKey(col, arr[i]);
+            int[] idx = new int[arr.Length];
+            for (int i = 0; i < idx.Length; i++) idx[i] = i;
+            Array.Sort<int>(idx, delegate(int a, int b)
+            {
+                int c = string.Compare(keys[a], keys[b], StringComparison.CurrentCultureIgnoreCase);
+                if (c != 0) return _invSortAsc ? c : -c;
+                return a - b;   // 键相同保持原顺序，分组一样的机器不乱跳
+            });
+
+            _fleet.Clear();
+            for (int i = 0; i < idx.Length; i++) _fleet.Add(arr[idx[i]]);
+            AfterFleetChanged();    // 保存新顺序并刷新清单 / 机房总览
+            MarkInvSortHeader();
+        }
+
+        private static string InvSortKey(int col, Machine m)
+        {
+            if (col == 0) return m.Alias;
+            if (col == 1) return m.Name;
+            if (col == 2) return m.Group;
+            return m.Note;
+        }
+
+        /// <summary>表头标记排序方向：当前列名后带 ↑ / ↓，其余列还原。</summary>
+        private void MarkInvSortHeader()
+        {
+            if (_invView == null) return;
+            for (int i = 0; i < _invView.Columns.Count; i++)
+            {
+                TextBlock h = _invView.Columns[i].Header as TextBlock;
+                if (h == null || i >= InvSortNames.Length) continue;
+                h.Text = i == _invSortCol ? InvSortNames[i] + (_invSortAsc ? " ↑" : " ↓") : InvSortNames[i];
+            }
+        }
+
         private static WinButton BarBtn(string text, Action onClick, bool primary)
         {
             WinButton b = primary ? Wui.PrimaryButton(text) : Wui.Button(text);
@@ -421,6 +511,23 @@ namespace UwfTeacher
             foreach (char c in host)
             {
                 if (!(char.IsLetterOrDigit(c) || c == '-' || c == '_' || c == '.')) return false;
+            }
+            return true;
+        }
+
+        /// <summary>严格 IPv4（点分四段、每段 0-255）；IPv6 直接放行。
+        /// IPAddress.TryParse 会把 "1234" 解成 0.0.4.210，所以四段必须逐段校验。</summary>
+        private static bool IsValidIp(string s)
+        {
+            System.Net.IPAddress addr;
+            if (!System.Net.IPAddress.TryParse(s ?? "", out addr)) return false;
+            if (addr.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6) return true;
+            string[] parts = s.Split('.');
+            if (parts.Length != 4) return false;
+            foreach (string part in parts)
+            {
+                int v;
+                if (!int.TryParse(part, out v) || v < 0 || v > 255) return false;
             }
             return true;
         }
@@ -944,7 +1051,7 @@ namespace UwfTeacher
             alias.Margin = new Thickness(0, Wui.Space.Xs, 0, Wui.Space.Md);
             p.Children.Add(alias);
 
-            p.Children.Add(Wui.Text("IP / 计算机名（连接地址，改了会按新地址连接）", Wui.SizeCap, true, Wui.KText));
+            p.Children.Add(Wui.Text("IP 地址（连接地址，改了会按新地址连接）", Wui.SizeCap, true, Wui.KText));
             TextBox host = Wui.Input(m.Name);
             host.Margin = new Thickness(0, Wui.Space.Xs, 0, Wui.Space.Md);
             p.Children.Add(host);
@@ -975,10 +1082,11 @@ namespace UwfTeacher
             ok.Click += delegate
             {
                 string newHost = (host.Text ?? "").Trim();
-                if (newHost.Length == 0) { Wui.Message(w, "提示", "IP / 计算机名不能为空。"); return; }
-                if (!IsValidHost(newHost))
+                if (newHost.Length == 0) { Wui.Message(w, "提示", "IP 地址不能为空。"); return; }
+                // 这里只收 IP；与原地址相同（没动过）放行，兼容早年按计算机名添加的机器
+                if (newHost != m.Name && !IsValidIp(newHost))
                 {
-                    Wui.Message(w, "提示", "计算机名只能包含字母、数字、- 和 _，最长 63 个字符；也可以直接填 IP 地址。");
+                    Wui.Message(w, "提示", "这里只能填 IP 地址（例：192.168.1.23）；计算机名请填到「显示名」。");
                     return;
                 }
                 Machine other;

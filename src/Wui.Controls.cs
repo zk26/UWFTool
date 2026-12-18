@@ -58,8 +58,13 @@ namespace UwfTeacher
 
         private static ControlTemplate TextBoxTemplate()
         {
+            return TextBoxTemplate(Radius.Control);
+        }
+
+        private static ControlTemplate TextBoxTemplate(int radius)
+        {
             FrameworkElementFactory bd = new FrameworkElementFactory(typeof(Border));
-            bd.SetValue(Border.CornerRadiusProperty, new CornerRadius(Radius.Control));
+            bd.SetValue(Border.CornerRadiusProperty, new CornerRadius(radius));
             bd.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(TextBox.BackgroundProperty));
             bd.SetValue(Border.BorderBrushProperty, new TemplateBindingExtension(TextBox.BorderBrushProperty));
             bd.SetValue(Border.BorderThicknessProperty, new TemplateBindingExtension(TextBox.BorderThicknessProperty));
@@ -386,6 +391,17 @@ namespace UwfTeacher
             head.Setters.Add(Set(GridViewColumnHeader.ForegroundProperty, new DynamicResourceExtension(KTextMut)));
             head.Setters.Add(new Setter(GridViewColumnHeader.TemplateProperty, MakeGridHeadTemplate()));
             r["GridHead"] = head;
+
+            // 日志类滚动列表（操作日志页）：外框圆角与卡片同半径
+            Style logBox = new Style(typeof(ListBox));
+            logBox.Setters.Add(Set(Control.BackgroundProperty, new DynamicResourceExtension(KCardSub)));
+            logBox.Setters.Add(Set(Control.BorderBrushProperty, new DynamicResourceExtension(KDivider)));
+            logBox.Setters.Add(Set(Control.BorderThicknessProperty, new Thickness(1)));
+            logBox.Setters.Add(Set(FrameworkElement.FocusVisualStyleProperty, null));
+            // 自定义模板会丢掉默认样式里的 CanContentScroll，补回条目级滚动（日志几千条不卡）
+            logBox.Setters.Add(Set(ScrollViewer.CanContentScrollProperty, true));
+            logBox.Setters.Add(new Setter(ListBox.TemplateProperty, MakeListBoxTemplate()));
+            r["LogBox"] = logBox;
         }
 
         private static ControlTemplate MakeScrollBarTemplate(bool horizontal)
@@ -432,7 +448,8 @@ namespace UwfTeacher
             FrameworkElementFactory track = new FrameworkElementFactory(typeof(Border));
             track.Name = "PART_Track";
             track.SetValue(Border.CornerRadiusProperty, new CornerRadius(3));
-            track.SetValue(Border.BackgroundProperty, new DynamicResourceExtension(KCardSub));
+            // 轨道用 BorderStrong：弹窗底色也是 CardSub，轨道再用 CardSub 整条进度就隐身了
+            track.SetValue(Border.BackgroundProperty, new DynamicResourceExtension(KBorderStrong));
 
             if (!indeterminate)
             {
@@ -516,6 +533,9 @@ namespace UwfTeacher
             bd.SetValue(Border.PaddingProperty, new TemplateBindingExtension(GridViewColumnHeader.PaddingProperty));
             FrameworkElementFactory cp = new FrameworkElementFactory(typeof(ContentPresenter));
             cp.SetValue(ContentPresenter.HorizontalAlignmentProperty, HorizontalAlignment.Left);
+            // ContentPresenter 显式绑到 ContentControl.ContentProperty：模板里不写 Content
+            // 时自动继承偶发失灵（GridViewColumnHeader 派生链上有自己的模板元素），显式绑定最稳
+            cp.SetValue(ContentPresenter.ContentProperty, new TemplateBindingExtension(ContentControl.ContentProperty));
             bd.AppendChild(cp);
             root.AppendChild(bd);
             FrameworkElementFactory line = new FrameworkElementFactory(typeof(Rectangle));
@@ -523,8 +543,40 @@ namespace UwfTeacher
             line.SetValue(FrameworkElement.HeightProperty, 1.0);
             line.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Bottom);
             root.AppendChild(line);
+            // 全表头覆盖一个透明拖拽把手：按住表头任意位置（不只右缘）横向拖即可调列宽。
+            // 双击排序在外层 ListView 的 Preview 事件里拦下第二击（不传进把手），不会误触发拖拽。
+            // 注意：Thumb 必须给显式模板——无模板的 Thumb 会用主题默认 chrome 盖住整条表头
+            // （文字被遮挡消失、每列边界画出深色刻痕，离屏渲染复现确认）。
+            FrameworkElementFactory grip = new FrameworkElementFactory(typeof(Thumb));
+            grip.Name = "grip";
+            grip.SetValue(Panel.BackgroundProperty, Brushes.Transparent);
+            grip.SetValue(FrameworkElement.CursorProperty, Cursors.SizeWE);
+            FrameworkElementFactory gripBd = new FrameworkElementFactory(typeof(Border));
+            gripBd.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(Thumb.BackgroundProperty));
+            ControlTemplate gripT = new ControlTemplate(typeof(Thumb));
+            gripT.VisualTree = gripBd;
+            grip.SetValue(Thumb.TemplateProperty, gripT);
+            root.AppendChild(grip);
             ControlTemplate t = new ControlTemplate(typeof(GridViewColumnHeader));
             t.VisualTree = root;
+            return t;
+        }
+
+        /// <summary>日志列表框模板：Border + ScrollViewer + ItemsPresenter，外框圆角与卡片同半径。</summary>
+        private static ControlTemplate MakeListBoxTemplate()
+        {
+            FrameworkElementFactory bd = new FrameworkElementFactory(typeof(Border));
+            bd.SetValue(Border.CornerRadiusProperty, new CornerRadius(Radius.Card));
+            bd.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(ListBox.BackgroundProperty));
+            bd.SetValue(Border.BorderBrushProperty, new TemplateBindingExtension(ListBox.BorderBrushProperty));
+            bd.SetValue(Border.BorderThicknessProperty, new TemplateBindingExtension(ListBox.BorderThicknessProperty));
+            FrameworkElementFactory sv = new FrameworkElementFactory(typeof(ScrollViewer));
+            sv.SetValue(FrameworkElement.FocusableProperty, false);
+            FrameworkElementFactory ip = new FrameworkElementFactory(typeof(ItemsPresenter));
+            sv.AppendChild(ip);
+            bd.AppendChild(sv);
+            ControlTemplate t = new ControlTemplate(typeof(ListBox));
+            t.VisualTree = bd;
             return t;
         }
 
@@ -610,13 +662,30 @@ namespace UwfTeacher
             return t;
         }
 
-        public static TextBox MonoInput(bool multiline)
+        /// <summary>流程阶段行整行软底：颜色跟随状态（执行中蓝 / 完成绿 / 取消琥珀 / 失败红），等待为透明。</summary>
+        public static void PhaseRowBg(Border rowCard, string colorKey)
         {
+            if (rowCard == null) return;
+            string soft = null;
+            if (colorKey == KGreen) soft = KGreenSoft;
+            else if (colorKey == KAmber) soft = KAmberSoft;
+            else if (colorKey == KAccent) soft = KAccentSoft;
+            else if (colorKey == KRed) soft = KRedSoft;
+            if (soft != null) rowCard.SetResourceReference(Border.BackgroundProperty, soft);
+            else rowCard.Background = Brushes.Transparent;
+        }
+
+        public static TextBox MonoInput(bool multiline)        {
             TextBox t = Input();
             t.FontFamily = MonoFamily;
             t.AcceptsReturn = multiline;
             t.VerticalScrollBarVisibility = multiline ? ScrollBarVisibility.Auto : ScrollBarVisibility.Hidden;
-            if (multiline) t.VerticalContentAlignment = VerticalAlignment.Top;
+            if (multiline)
+            {
+                t.VerticalContentAlignment = VerticalAlignment.Top;
+                // 日志类大滚动框：外框圆角与卡片同半径（卡里嵌日志框的四角不再割裂）
+                t.Template = TextBoxTemplate(Radius.Card);
+            }
             return t;
         }
 
@@ -654,7 +723,7 @@ namespace UwfTeacher
             card.BorderThickness = new Thickness(1);
             card.SetResourceReference(Border.BackgroundProperty, KCard);
             card.SetResourceReference(Border.BorderBrushProperty, KBorder);
-            card.Padding = new Thickness(Space.Xl, Space.Lg + 2, Space.Xl, Space.Lg + 2);
+            card.Padding = new Thickness(Space.Xl, Space.Lg + 4, Space.Xl, Space.Lg + 4);
 
             StackPanel root = new StackPanel();
             // 空标题（横幅卡）不生成标题行：否则 accent 色点会单独占一行悬在内容上方

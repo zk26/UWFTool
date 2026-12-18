@@ -83,6 +83,10 @@ namespace UwfTeacher
             list.PreviewMouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e)
             {
                 if (e.ClickCount > 1) return;                        // 双击：编辑/打开，不框选
+                // 表头按下不算框选起点：表头是拖列宽的把手，抢捕获会打断拖动
+                DependencyObject node = e.OriginalSource as DependencyObject;
+                while (node != null && !(node is GridViewColumnHeader)) node = VisualTreeHelper.GetParent(node);
+                if (node != null) return;
                 if (Keyboard.Modifiers != ModifierKeys.None) return; // Ctrl / Shift：原生多选
                 st.Start = e.GetPosition(list);
                 st.Down = true;

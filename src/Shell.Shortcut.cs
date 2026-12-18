@@ -16,8 +16,11 @@ namespace UwfTeacher
             StackPanel stack = PageStack();
             page.Children.Add(Wui.Scroll(stack));
 
-            // ---------------- 执行流程（扫描、选程序、勾机器、进度都在流程面板里）
+            // ---------------- 执行状态卡（本页没有标题位，单独加一张醒目的进度卡在最前面）
             _scFlow = new WInstallWizard(this, _settings, TargetFor, false, true);
+            AddCard(stack, StatusBanner(_scFlow.StatusRow));
+
+            // ---------------- 执行流程（扫描、选程序、勾机器、进度都在流程面板里）
             stack.Children.Add(_scFlow);   // 加整个向导控件（Body 已是它的逻辑子元素，不能重复挂到页面）
             return page;
         }
