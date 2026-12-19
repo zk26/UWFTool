@@ -502,19 +502,6 @@ namespace UwfTeacher
             return true;
         }
 
-        /// <summary>允许 IP，或只含字母/数字/-/_/. 的主机名；挡住带空格、分号之类的脏数据。</summary>
-        private static bool IsValidHost(string host)
-        {
-            System.Net.IPAddress addr;
-            if (System.Net.IPAddress.TryParse(host, out addr)) return true;
-            if (host.Length == 0 || host.Length > 63) return false;
-            foreach (char c in host)
-            {
-                if (!(char.IsLetterOrDigit(c) || c == '-' || c == '_' || c == '.')) return false;
-            }
-            return true;
-        }
-
         /// <summary>严格 IPv4（点分四段、每段 0-255）；IPv6 直接放行。
         /// IPAddress.TryParse 会把 "1234" 解成 0.0.4.210，所以四段必须逐段校验。</summary>
         private static bool IsValidIp(string s)
@@ -555,7 +542,7 @@ namespace UwfTeacher
 
             StackPanel p = new StackPanel();
             p.Margin = new Thickness(Wui.Space.Xxl, Wui.Space.Sm, Wui.Space.Xxl, Wui.Space.Xxl);
-            p.Children.Add(Wui.Text("学生机 IP / 计算机名", Wui.SizeCap, true, Wui.KText));
+            p.Children.Add(Wui.Text("学生机 IP 地址", Wui.SizeCap, true, Wui.KText));
             TextBox ip = Wui.Input();
             ip.Margin = new Thickness(0, Wui.Space.Xs, 0, Wui.Space.Md);
             p.Children.Add(ip);
@@ -591,11 +578,11 @@ namespace UwfTeacher
             if (!okClicked) return;
 
             string host = ip.Text.Trim();
-            if (host.Length == 0) { Wui.Message(this, "提示", "请输入学生机 IP 或计算机名。"); return; }
-            if (!IsValidHost(host))
+            if (host.Length == 0) { Wui.Message(this, "提示", "请输入学生机 IP 地址。"); return; }
+            // 连接地址只收 IP：主机名扫不到、克隆机还会重名，名字应该放显示名
+            if (!IsValidIp(host))
             {
-                Wui.Message(this, "提示", "计算机名只能包含字母、数字、- 和 _，最长 63 个字符；也可以直接填 IP 地址。\r\n\r\n" +
-                                "带空格、分号等字符的名字会被当成非法主机名，连接必然失败。");
+                Wui.Message(this, "提示", "这里只能填 IP 地址（例：192.168.1.23）；计算机名请先用「搜索学生机」自动发现，主机名会自动进显示名。");
                 return;
             }
             Machine existing;
@@ -664,8 +651,7 @@ namespace UwfTeacher
         {
             Window w = new Window();
             Grid body;
-            Wui.Frame(w, "按编号批量添加", out body, 500, 0, false);
-            w.SizeToContent = SizeToContent.Height;
+            Wui.Frame(w, "按编号批量添加", out body, 500, 0, false);            w.SizeToContent = SizeToContent.Height;
             Wui.Center(w, IsVisible ? this : null);
 
             StackPanel p = new StackPanel();
@@ -676,10 +662,10 @@ namespace UwfTeacher
             row1.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             row1.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             row1.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            TextBlock l1 = Wui.Text("名称前缀", Wui.SizeCap, false, Wui.KTextMut);
+            TextBlock l1 = Wui.Text("IP 前缀", Wui.SizeCap, false, Wui.KTextMut);
             Grid.SetColumn(l1, 0);
             row1.Children.Add(l1);
-            TextBox prefix = Wui.Input("PC-");
+            TextBox prefix = Wui.Input("192.168.1.");
             prefix.Width = 130;
             prefix.Margin = new Thickness(Wui.Space.Sm, 0, Wui.Space.Lg, 0);
             Grid.SetColumn(prefix, 1);
@@ -708,7 +694,7 @@ namespace UwfTeacher
             to.Margin = new Thickness(Wui.Space.Sm, 0, Wui.Space.Lg, 0);
             Grid.SetColumn(to, 1);
             row2.Children.Add(to);
-            TextBlock l4 = Wui.Text("编号位数（2 → PC-01）", Wui.SizeCap, false, Wui.KTextMut);
+            TextBlock l4 = Wui.Text("编号位数（2 → 末段补零到 2 位）", Wui.SizeCap, false, Wui.KTextMut);
             Grid.SetColumn(l4, 2);
             row2.Children.Add(l4);
             TextBox digits = Wui.Input("2");
@@ -769,6 +755,16 @@ namespace UwfTeacher
             int a2 = Math.Max(1, ParseNum(from, 1)), b2 = Math.Max(1, ParseNum(to, 50));
             int d2 = Math.Max(1, Math.Min(4, ParseNum(digits, 2)));
             if (b2 < a2) { Wui.Message(this, "提示", "结束编号不能小于起始编号。"); return; }
+            // 连接地址只收 IP：整段先校验，有一个不是合法 IP 就整批不加
+            for (int i = a2; i <= b2; i++)
+            {
+                string ip2 = prefix.Text + i.ToString("D" + d2);
+                if (!IsValidIp(ip2))
+                {
+                    Wui.Message(this, "提示", "「" + ip2 + "」不是合法的 IP 地址。\r\n\r\nIP 前缀要写到第三段（例：192.168.1.），这里只生成 IP，主机名请用「搜索学生机」自动发现。");
+                    return;
+                }
+            }
             StringBuilder sb = new StringBuilder();
             for (int i = a2; i <= b2; i++) sb.AppendLine(prefix.Text + i.ToString("D" + d2));
             int added = MergeNames(sb.ToString(), group.Text.Trim(), "");
@@ -783,7 +779,7 @@ namespace UwfTeacher
             dlg.Filter = "文本 / CSV|*.txt;*.csv|所有文件|*.*";
             if (dlg.ShowDialog(this) != true) return;
 
-            int added = 0;
+            int added = 0, skipped = 0;
             string[] lines = File.ReadAllLines(dlg.FileName, Encoding.UTF8);
             foreach (string raw in lines)
             {
@@ -793,8 +789,10 @@ namespace UwfTeacher
                 string[] parts = line.Split(new char[] { ',', '\t', ';' });
                 string name = parts.Length > 0 ? parts[0].Trim() : "";
                 if (name.Length == 0) continue;
-                if (name == "计算机" || string.Equals(name, "name", StringComparison.OrdinalIgnoreCase) ||
+                if (name == "IP" || name == "计算机" || string.Equals(name, "name", StringComparison.OrdinalIgnoreCase) ||
                     string.Equals(name, "计算机名", StringComparison.OrdinalIgnoreCase)) continue;
+                // 连接地址只收 IP：非 IP 的行（主机名等）跳过，不往清单里塞连不上的条目
+                if (!IsValidIp(name)) { skipped++; continue; }
                 if (_byName.ContainsKey(name)) continue;
                 Machine m = new Machine();
                 m.Name = name;
@@ -804,8 +802,8 @@ namespace UwfTeacher
                 _byName[name] = m;
                 added++;
             }
-            Log.Info("从文件导入 " + added + " 台计算机：" + dlg.FileName);
-            Wui.Message(this, "完成", "导入了 " + added + " 台计算机。");
+            Log.Info("从文件导入 " + added + " 台计算机（跳过非 IP " + skipped + " 行）：" + dlg.FileName);
+            Wui.Message(this, "完成", "导入了 " + added + " 台计算机。" + (skipped > 0 ? "\r\n\r\n另有 " + skipped + " 行不是 IP 地址，已跳过；主机名请用「搜索学生机」自动发现。": ""));
             AfterFleetChanged();
         }
 
@@ -816,7 +814,7 @@ namespace UwfTeacher
             dlg.Filter = "CSV 文件|*.csv";
             if (dlg.ShowDialog(this) != true) return;
             StringBuilder sb = new StringBuilder();
-            sb.AppendLine("显示名,计算机名/IP,分组,备注");
+            sb.AppendLine("显示名,IP,分组,备注");
             foreach (Machine m in _fleet)
                 sb.AppendLine(Csv(m.Alias) + "," + Csv(m.Name) + "," + Csv(m.Group) + "," + Csv(m.Note));
             File.WriteAllText(dlg.FileName, sb.ToString(), new UTF8Encoding(true));
@@ -844,8 +842,8 @@ namespace UwfTeacher
         }
 
         /// <summary>
-        /// 批量重命名：把选中的机器按顺序改成「前缀 + 序号」。
-        /// 默认只改显示名（连接地址不动，改错也连得上）；也可以连地址一起改。
+        /// 批量重命名：把选中的机器按顺序改成「前缀 + 序号」，只改显示名。
+        /// 连接地址（IP）不动：地址栏只收 IP，改错就连不上。
         /// </summary>
         private void RenameSelectedMachines()
         {
@@ -870,14 +868,9 @@ namespace UwfTeacher
             p.Children.Add(intro);
 
             p.Children.Add(Wui.Text("重命名对象", Wui.SizeCap, true, Wui.KText));
-            StackPanel objBox = Wui.VStack();
-            objBox.Margin = new Thickness(0, Wui.Space.Xs, 0, Wui.Space.Md);
-            RadioButton rnAlias = Wui.Radio("只改显示名（推荐：连接地址不变，不影响远程操作）");
-            rnAlias.IsChecked = true;
-            RadioButton rnBoth = Wui.Radio("显示名和连接地址一起改（新名字必须能解析，否则会连不上）");
-            objBox.Children.Add(rnAlias);
-            objBox.Children.Add(rnBoth);
-            p.Children.Add(objBox);
+            TextBlock objHint = Wui.Text("只改显示名（连接地址 / IP 不变，不影响远程操作）", Wui.SizeCap, false, Wui.KTextMut);
+            objHint.Margin = new Thickness(0, Wui.Space.Xs, 0, Wui.Space.Md);
+            p.Children.Add(objHint);
 
             p.Children.Add(Wui.Text("名称格式", Wui.SizeCap, true, Wui.KText));
             StackPanel fmt = Wui.HStack();
@@ -960,36 +953,12 @@ namespace UwfTeacher
             int start = Math.Max(1, ParseNum(from, 1));
             int d2 = Math.Max(1, Math.Min(4, ParseNum(digits, 2)));
             string pfx = prefix.Text ?? "";
-            bool alsoAddr = rnBoth.IsChecked == true;
-
-            // 先整体校验一遍再动手：改到一半失败会留下半新半旧的清单
-            string conflict = "";
-            for (int i = 0; i < targets.Count; i++)
-            {
-                string nm = pfx + (start + i).ToString("D" + d2);
-                if (!alsoAddr) continue;
-                if (!IsValidHost(nm)) { conflict = "「" + nm + "」不是合法的计算机名 / IP 地址。"; break; }
-                Machine other;
-                if (_byName.TryGetValue(nm, out other) && !targets.Contains(other))
-                {
-                    conflict = "清单里已经有「" + nm + "」这台机器，不能重名。";
-                    break;
-                }
-            }
-            if (conflict.Length > 0)
-            {
-                Wui.Message(this, "不能重命名", conflict + "\r\n\r\n请换个前缀或起始编号再试。");
-                return;
-            }
 
             for (int i = 0; i < targets.Count; i++)
             {
-                string nm = pfx + (start + i).ToString("D" + d2);
-                if (alsoAddr) targets[i].Name = nm;
-                targets[i].Alias = nm;
+                targets[i].Alias = pfx + (start + i).ToString("D" + d2);
             }
-            Log.Info("批量重命名 " + targets.Count + " 台：" + pfx + start.ToString("D" + d2) + " 起" +
-                     (alsoAddr ? "（含连接地址）" : "（只改显示名）"));
+            Log.Info("批量重命名 " + targets.Count + " 台：" + pfx + start.ToString("D" + d2) + " 起（只改显示名）");
             AfterFleetChanged();
             Wui.Message(this, "完成", "已重命名 " + targets.Count + " 台计算机。");
         }
@@ -1051,7 +1020,7 @@ namespace UwfTeacher
             alias.Margin = new Thickness(0, Wui.Space.Xs, 0, Wui.Space.Md);
             p.Children.Add(alias);
 
-            p.Children.Add(Wui.Text("IP 地址（连接地址，改了会按新地址连接）", Wui.SizeCap, true, Wui.KText));
+            p.Children.Add(Wui.Text("IP 地址（连接地址，只准填 IP，改了会按新地址连接）", Wui.SizeCap, true, Wui.KText));
             TextBox host = Wui.Input(m.Name);
             host.Margin = new Thickness(0, Wui.Space.Xs, 0, Wui.Space.Md);
             p.Children.Add(host);
@@ -1083,8 +1052,8 @@ namespace UwfTeacher
             {
                 string newHost = (host.Text ?? "").Trim();
                 if (newHost.Length == 0) { Wui.Message(w, "提示", "IP 地址不能为空。"); return; }
-                // 这里只收 IP；与原地址相同（没动过）放行，兼容早年按计算机名添加的机器
-                if (newHost != m.Name && !IsValidIp(newHost))
+                // 这里只收 IP：主机名连不上也扫不到，名字一律填上面的「显示名」
+                if (!IsValidIp(newHost))
                 {
                     Wui.Message(w, "提示", "这里只能填 IP 地址（例：192.168.1.23）；计算机名请填到「显示名」。");
                     return;

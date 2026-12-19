@@ -678,16 +678,12 @@ namespace UwfTeacher
                 }
                 else if (h.Probe == null) continue;
                 if (h.Probe == null) continue;   // 还没探测完的机器不要加进清单：会显示“无法连接”且说明列一片空白
-                string name = h.Name.Length > 0 ? h.Name : h.Ip;
-                if (!seen.Add(name))
-                {
-                    // 克隆系统经常多台同名：重名时改用 IP，别把第二台直接吞掉
-                    name = h.Ip;
-                    if (!seen.Add(name)) continue;
-                }
+                // 连接地址只存 IP：按主机名连会在后续扫描/远程操作里解析失败（克隆机同名更是直接撞车）。
+                // 解析出的主机名放显示名；地址是各自的 IP，天然不会重，按 IP 去重即可。
+                if (!seen.Add(h.Ip)) continue;
                 Machine m = new Machine();
-                m.Name = name;
-                if (h.Name.Length > 0) m.Note = h.Ip;
+                m.Name = h.Ip;
+                if (h.Name.Length > 0) m.Alias = h.Name;
                 m.Group = "扫描 " + PrefixOf(h.Ip);
                 m.State = new RemoteState();
                 m.State.Ok = h.Probe.WmiOk;

@@ -11,6 +11,8 @@ namespace UwfTeacher
 {
     // 「更多功能 / 执行命令」：批量命令执行（Shell）。输入一条命令，勾选的学生机
     // 各自以 SYSTEM 身份执行（cmd /c），每台机器的退出码和输出回显到本页日志。
+    // SYSTEM 进程跑在 session 0，带窗口的程序（打开网页等）默认看不见；
+    // 勾「以登录用户运行」走计划任务 Interactive 令牌，窗口出现在学生机桌面。
     // 不带 6 阶段流程：老师自己决定命令是否需要先关还原。
     public partial class WShell
     {
@@ -49,6 +51,7 @@ namespace UwfTeacher
         private TextBox _timeout;
         private System.Windows.Controls.RadioButton _cmdRadio;
         private System.Windows.Controls.RadioButton _psRadio;
+        private CheckBox _interactive;
         private WinButton _runButton;
         private Border _inputCard1;
         private TextBox _log;
@@ -149,7 +152,7 @@ namespace UwfTeacher
             StackPanel cBody;
             Border cCard = Wui.Card("要执行的命令", out cBody, null);
             TextBlock tip = Wui.Wrap(Wui.Text(
-                "以 SYSTEM 身份在学生机上执行（CMD 或 PowerShell）。关还原、装软件、查状态等命令都能跑；输出和退出码逐台回显在下方日志。",
+                "以 SYSTEM 身份在学生机后台执行（CMD 或 PowerShell），输出和退出码逐台回显在下方日志。打开网页等带窗口的程序默认看不见，需要显示窗口请勾「以登录用户运行」（要求学生机当前已登录）。",
                 Wui.SizeCap, false, Wui.KTextMut));
             tip.LineHeight = 17;
             cBody.Children.Add(tip);
@@ -187,6 +190,9 @@ namespace UwfTeacher
             _psRadio.Margin = new Thickness(Wui.Space.Md, 0, 0, 0);
             modeRow.Children.Add(_cmdRadio);
             modeRow.Children.Add(_psRadio);
+            _interactive = Wui.Check("以登录用户运行");
+            _interactive.Margin = new Thickness(Wui.Space.Lg, 0, 0, 0);
+            modeRow.Children.Add(_interactive);
             modeRow.VerticalAlignment = VerticalAlignment.Center;
             Grid.SetColumn(modeRow, 3);
             optRow.Children.Add(modeRow);
@@ -272,16 +278,18 @@ namespace UwfTeacher
             if (!int.TryParse((_timeout.Text ?? "").Trim(), out sec)) sec = 300;
             sec = Math.Max(5, Math.Min(600, sec));
             bool ps = _psRadio != null && _psRadio.IsChecked == true;
+            bool inter = _interactive != null && _interactive.IsChecked == true;
 
             string text =
-                "将在 " + t.Count + " 台学生机上以 SYSTEM 身份执行（" + (ps ? "PowerShell" : "CMD") + "，超时 " + sec + " 秒）：\r\n\r\n  " +
+                "将在 " + t.Count + " 台学生机上" + (inter ? "以登录用户身份" : "以 SYSTEM 身份") +
+                "执行（" + (ps ? "PowerShell" : "CMD") + "，超时 " + sec + " 秒）：\r\n\r\n  " +
                 Wui.Short(cmd, 300) + "\r\n\r\n命令对每台机器都会执行，确认无误后再继续。确认执行？";
             if (!Wui.Confirm(_owner, "执行命令", text)) return;
 
             SetButtons(false);
             Wui.PillSet(_busyPill, "执行中…", Wui.KAmber, Wui.KAmberSoft);
             SetProgressActivity("正在执行命令：" + t.Count + " 台");
-            LogLine("执行命令（" + t.Count + " 台，" + (ps ? "PowerShell" : "CMD") + "，超时 " + sec + " 秒）：" + cmd);
+            LogLine("执行命令（" + t.Count + " 台，" + (ps ? "PowerShell" : "CMD") + (inter ? "，以登录用户运行" : "") + "，超时 " + sec + " 秒）：" + cmd);
 
             // CMD 直接拼命令行；PowerShell 走 -Command，绕过执行策略且不加载用户配置
             string command = ps ? "powershell -NoProfile -ExecutionPolicy Bypass -Command " + cmd : "cmd /c " + cmd;
@@ -295,7 +303,26 @@ namespace UwfTeacher
             };
             _runner.Work = delegate(Machine m)
             {
-                UwfResult r = Remote.Exec(TargetFor(m), command, sec * 1000);
+                RemoteTarget tg = TargetFor(m);
+                UwfResult r;
+                if (inter)
+                {
+                    // 以登录用户身份跑：计划任务 Interactive 令牌，窗口出现在学生机桌面
+                    string reportId, perr;
+                    uint outerPid;
+                    if (Remote.StartInstallInteractive(tg, command, null, out reportId, out outerPid, out perr))
+                        r = Remote.WaitInstall(tg, reportId, outerPid, sec * 1000, null, _alive);
+                    else
+                    {
+                        r = new UwfResult();
+                        r.ExitCode = -1;
+                        r.StdErr = perr;
+                    }
+                }
+                else
+                {
+                    r = Remote.Exec(tg, command, sec * 1000);
+                }
                 results[m] = r;
                 m.Busy = false;
                 m.LastAction = "执行命令";

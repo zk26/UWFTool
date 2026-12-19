@@ -203,7 +203,7 @@ namespace UwfTeacher
             ul.VerticalAlignment = VerticalAlignment.Center;
             ul.Margin = new Thickness(0, 0, Wui.Space.Sm, 0);
             customRow.Children.Add(ul);
-            _customBox = Wui.Input(@"C:\Users\*\Desktop\某某文件夹");
+            _customBox = Wui.Input();
             Grid.SetColumn(_customBox, 1);
             customRow.Children.Add(_customBox);
             WinButton addCustom = Wui.Button("添加");
@@ -268,6 +268,7 @@ namespace UwfTeacher
             mSv.MaxHeight = 160;
             mSv.Margin = new Thickness(0, Wui.Space.Sm, 0, 0);
             mSv.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+            BubbleWheel(mSv);
             _machineList = new StackPanel();
             Border mListCard = Wui.PanelCard(_machineList);
             mListCard.Padding = new Thickness(Wui.Space.Md, Wui.Space.Xs, Wui.Space.Md, Wui.Space.Xs);
@@ -309,6 +310,7 @@ namespace UwfTeacher
             _resultSv.Margin = new Thickness(0, Wui.Space.Sm, 0, 0);
             _resultSv.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
             _resultSv.Visibility = Visibility.Collapsed;
+            BubbleWheel(_resultSv);
             Border rListCard = Wui.PanelCard(_resultList);
             rListCard.Padding = new Thickness(Wui.Space.Md, Wui.Space.Xs, Wui.Space.Md, Wui.Space.Xs);
             _resultSv.Content = rListCard;
@@ -752,6 +754,38 @@ namespace UwfTeacher
             if (_lastBad > 0) { StopAuto("阶段失败"); return; }
             if (idx >= 5) { FinishAuto(); return; }
             RunPhase(idx + 1);
+        }
+
+        /// <summary>
+        /// 内层列表滚到头（或内容不足一屏）时把滚轮转给外层页面继续滚：
+        /// WPF 嵌套 ScrollViewer 会把滚轮事件“吞”在内层，鼠标悬在列表上页面就滚不动。
+        /// </summary>
+        private static void BubbleWheel(ScrollViewer inner)
+        {
+            inner.PreviewMouseWheel += delegate(object sender, System.Windows.Input.MouseWheelEventArgs e)
+            {
+                int delta = e.Delta;
+                bool atTop = inner.VerticalOffset <= 0;
+                bool atBottom = inner.VerticalOffset + inner.ViewportHeight >= inner.ExtentHeight - 1;
+                if ((delta > 0 && atTop) || (delta < 0 && atBottom))
+                {
+                    e.Handled = true;
+                    DependencyObject d = VisualTreeHelper.GetParent(inner);
+                    while (d != null)
+                    {
+                        UIElement parent = d as UIElement;
+                        if (parent != null)
+                        {
+                            System.Windows.Input.MouseWheelEventArgs up =
+                                new System.Windows.Input.MouseWheelEventArgs(e.MouseDevice, e.Timestamp, delta);
+                            up.RoutedEvent = UIElement.MouseWheelEvent;
+                            parent.RaiseEvent(up);
+                            return;
+                        }
+                        d = VisualTreeHelper.GetParent(d);
+                    }
+                }
+            };
         }
 
         private RemoteTarget TargetFor(Machine m)
