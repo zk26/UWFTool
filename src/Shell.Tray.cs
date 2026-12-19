@@ -45,6 +45,12 @@ namespace UwfTeacher
             Close();
         }
 
+        /// <summary>外部要求真退出（自动更新装新包、系统会话结束）：跳过「托盘还是退出」询问，静默关窗。</summary>
+        public void PrepareExit()
+        {
+            _realExit = true;
+        }
+
         private void EnsureTray()
         {
             if (_tray != null) return;
@@ -67,6 +73,13 @@ namespace UwfTeacher
             if (_tray == null) return;
             try { _tray.Visible = false; _tray.Dispose(); } catch { }
             _tray = null;
+        }
+
+        /// <summary>系统会话要结束（注销 / 关机，含安装包用重启管理器关掉本程序）：
+        /// 一律按真退出走，绝不弹「托盘还是退出」询问——在系统关窗流程里弹框会抛异常。</summary>
+        private void HookSessionEnding()
+        {
+            Application.Current.SessionEnding += delegate { _realExit = true; };
         }
 
         // ---------------------------------------------------------------- 设置页

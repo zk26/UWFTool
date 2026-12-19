@@ -170,6 +170,7 @@ namespace UwfTeacher
                 else ReloadState(true);
             };
             StateChanged += delegate { SyncWindowChrome(); };
+            HookSessionEnding();
             Closing += delegate(object s, System.ComponentModel.CancelEventArgs e)
             {
                 // 批量任务进行中点 X：确认后立刻退出，后台收尾自己继续（托盘常驻也看不到进度）

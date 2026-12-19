@@ -569,7 +569,10 @@ namespace UwfTeacher
                         return;
                     }
 
-                    // 安装程序接手后本进程退出，剩下的交给它替换文件并启动新版
+                    // 安装程序接手后本进程退出，剩下的交给它替换文件并启动新版。
+                    // 先标记真退出：这次 Close 是更新流程的一部分，不能弹「托盘还是退出」询问，
+                    // 否则系统关窗流程里弹框/隐藏窗口会抛 InvalidOperationException。
+                    shell.PrepareExit();
                     shell.Dispatcher.BeginInvoke(new Action(delegate { shell.Close(); }), null);
                 }
                 catch (Exception ex)

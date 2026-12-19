@@ -298,12 +298,12 @@ namespace UwfTeacher
             _startButton.VerticalAlignment = VerticalAlignment.Center;
 
             LogLine("向导已就绪，共 " + _candidates.Count + " 台计算机。先点“扫描已安装程序”。");
-            SetStatus(_s1, "未开始", Wui.KTextMut);
-            SetStatus(_s2, "未开始", Wui.KTextMut);
-            SetStatus(_s3, "未开始", Wui.KTextMut);
+            SetStatus(_s1, "等待", Wui.KTextMut);
+            SetStatus(_s2, "等待", Wui.KTextMut);
+            SetStatus(_s3, "等待", Wui.KTextMut);
             SetStatus(_s4, "待扫描", Wui.KTextMut);
-            SetStatus(_s5, "未开始", Wui.KTextMut);
-            SetStatus(_s6, "未开始", Wui.KTextMut);
+            SetStatus(_s5, "等待", Wui.KTextMut);
+            SetStatus(_s6, "等待", Wui.KTextMut);
             UpdateMachineCount();
 
             Loaded += delegate
@@ -322,24 +322,28 @@ namespace UwfTeacher
 
         private StepUi MakeStage(int number, string name, string detail)
         {
+            // 与安装 / 打驱动 / 删除文件 / 改IP 页的执行阶段行同款：
+            // 名称列自适应、状态 Pill 靠右显示动态文本；阶段说明保留为行内小灰字（不抢视觉）
             Grid g = new Grid();
             g.Margin = new Thickness(0, 2, 0, 2);
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(150) });
-            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            TextBlock n = Wui.Text(number + "  " + name, Wui.SizeBody, true, Wui.KText);
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            TextBlock n = Wui.Text(number + "  " + name, Wui.SizeBody, false, Wui.KText);
             n.VerticalAlignment = VerticalAlignment.Center;
             g.Children.Add(n);
-            Border pill = Wui.Pill("等待", Wui.KTextMut, Wui.KCardSub);
-            pill.Margin = new Thickness(Wui.Space.Md, 0, 0, 0);
-            Grid.SetColumn(pill, 1);
-            g.Children.Add(pill);
             TextBlock st = Wui.Wrap(Wui.Text(detail, Wui.SizeTiny, false, Wui.KTextMut2));
             st.LineHeight = 15;
             st.VerticalAlignment = VerticalAlignment.Center;
-            st.Margin = new Thickness(Wui.Space.Xl, 0, 0, 0);
-            Grid.SetColumn(st, 2);
+            st.MaxWidth = 340;
+            st.TextAlignment = TextAlignment.Right;
+            st.Margin = new Thickness(Wui.Space.Xl, 0, Wui.Space.Md, 0);
+            Grid.SetColumn(st, 1);
             g.Children.Add(st);
+            Border pill = Wui.Pill("等待", Wui.KTextMut, Wui.KCardSub);
+            pill.Margin = new Thickness(Wui.Space.Md, 0, 0, 0);
+            Grid.SetColumn(pill, 2);
+            g.Children.Add(pill);
             StepUi ui = new StepUi();
             // 整行包一层圆角软底：执行中蓝底、完成绿底（对齐本机安装页「安装四步」样式）
             Border rowCard = new Border();
@@ -579,37 +583,24 @@ namespace UwfTeacher
 
         private void SetStatus(StepUi step, string text, string colorKey)
         {
-            if (step == null) return;
-            if (step.Detail != null)
+            // 与其他流程页同款：状态文本直接显示在阶段 Pill 上（执行中 3 / 10、完成 5 / 0…），
+            // 说明列只由 SetDetailOnly 维护检测摘要，不再被状态词覆盖
+            if (step == null || step.Pill == null) return;
+            TextBlock t = step.Pill.Tag as TextBlock;
+            // 撤掉旋转指示。t 可能还嵌在 SetStatusRunning 建的 StackPanel 里，
+            // 直接 Pill.Child = t 会抛“已是另一个元素的逻辑子元素”——异常会被静默吞掉，
+            // 流程链从此卡死，必须先把 t 从旧容器摘出来。
+            if (t != null && !ReferenceEquals(step.Pill.Child, t))
             {
-                step.Detail.Text = text;
-                step.Detail.SetResourceReference(TextBlock.ForegroundProperty, colorKey == Wui.KTextMut ? Wui.KTextMut2 : colorKey);
+                Panel host = t.Parent as Panel;
+                if (host != null) host.Children.Remove(t);
+                step.Pill.Child = t;
             }
-            if (step.Pill != null)
-            {
-                TextBlock t = step.Pill.Tag as TextBlock;
-                // 撤掉旋转指示。t 可能还嵌在 SetStatusRunning 建的 StackPanel 里，
-                // 直接 Pill.Child = t 会抛“已是另一个元素的逻辑子元素”——异常发生在 FleetRunner.Finished
-                // 里会被静默吞掉，流程链从此卡死，必须先把 t 从旧容器摘出来。
-                if (t != null && !ReferenceEquals(step.Pill.Child, t))
-                {
-                    Panel host = t.Parent as Panel;
-                    if (host != null) host.Children.Remove(t);
-                    step.Pill.Child = t;
-                }
-                string pillText;
-                if (colorKey == Wui.KAccent) pillText = "执行中";
-                else if (colorKey == Wui.KGreen) pillText = "完成";
-                else if (colorKey == Wui.KTextMut) pillText = "等待";
-                else pillText = "失败";
-                string fg = colorKey == Wui.KTextMut ? Wui.KTextMut : colorKey;
-                string bg = colorKey == Wui.KAccent ? Wui.KAccentSoft
-                          : colorKey == Wui.KGreen ? Wui.KGreenSoft
-                          : colorKey == Wui.KTextMut ? Wui.KCardSub
-                          : Wui.KRedSoft;
-                if (colorKey == Wui.KAmber) { fg = Wui.KAmber; bg = Wui.KAmberSoft; pillText = "失败"; }
-                Wui.PillSet(step.Pill, pillText, fg, bg);
-            }
+            if (colorKey == Wui.KGreen) Wui.PillSet(step.Pill, text, Wui.KGreen, Wui.KGreenSoft);
+            else if (colorKey == Wui.KAmber) Wui.PillSet(step.Pill, text, Wui.KAmber, Wui.KAmberSoft);
+            else if (colorKey == Wui.KAccent) Wui.PillSet(step.Pill, text, Wui.KAccent, Wui.KAccentSoft);
+            else if (colorKey == Wui.KRed) Wui.PillSet(step.Pill, text, Wui.KRed, Wui.KRedSoft);
+            else Wui.PillSet(step.Pill, text, Wui.KTextMut, Wui.KCardSub);
             SetRowBg(step, colorKey);
         }
 
@@ -858,12 +849,12 @@ namespace UwfTeacher
 
         private void ResetStages()
         {
-            SetStatus(_s1, "未开始", Wui.KTextMut);
-            SetStatus(_s2, "未开始", Wui.KTextMut);
-            SetStatus(_s3, "未开始", Wui.KTextMut);
+            SetStatus(_s1, "等待", Wui.KTextMut);
+            SetStatus(_s2, "等待", Wui.KTextMut);
+            SetStatus(_s3, "等待", Wui.KTextMut);
             SetStatus(_s4, _modePort.IsChecked == true ? "待执行" : (_scanned ? "待执行" : "待扫描"), Wui.KTextMut);
-            SetStatus(_s5, "未开始", Wui.KTextMut);
-            SetStatus(_s6, "未开始", Wui.KTextMut);
+            SetStatus(_s5, "等待", Wui.KTextMut);
+            SetStatus(_s6, "等待", Wui.KTextMut);
         }
 
         private bool StagePassed(StepUi step, string title)
