@@ -30,9 +30,10 @@ jobs:
             code="${body##*$'\n'}"
             body="${body%$'\n'*}"
             if [ "$code" -lt 200 ] 2>/dev/null || [ "$code" -ge 300 ] 2>/dev/null; then
-              echo "!! Gitee $m $p -> HTTP $code"
-              echo "$body" | head -c 600
-              echo
+              # 报错必须写 stderr（>&2）：函数 stdout 在命令替换里会被捕获进变量
+              echo "!! Gitee $m $p -> HTTP $code" >&2
+              echo "$body" | head -c 600 >&2
+              echo >&2
               return 1
             fi
             printf '%s' "$body"
