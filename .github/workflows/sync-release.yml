@@ -22,11 +22,27 @@ jobs:
           GH_API="repos/$GITHUB_REPO"
           BASE="https://gitee.com/api/v5/repos/$GITEE_OWNER/$GITEE_REPO"
 
-          # ---- Gitee 现有 release：tag -> id（翻页取全，Gitee 列表默认每页只有 20 条）
+          # 带状态码的 Gitee 请求：非 2xx 时把响应体打出来，不再悄悄吞掉
+          gitee() { # gitee <method> <path> [curl-extra-args...]
+            local m="$1" p="$2"; shift 2
+            local code body
+            body=$(curl -s -w '\n%{http_code}' -X "$m" "$BASE$p" "$@")
+            code="${body##*$'\n'}"
+            body="${body%$'\n'*}"
+            if [ "$code" -lt 200 ] 2>/dev/null || [ "$code" -ge 300 ] 2>/dev/null; then
+              echo "!! Gitee $m $p -> HTTP $code"
+              echo "$body" | head -c 600
+              echo
+              return 1
+            fi
+            printf '%s' "$body"
+          }
+
+          # ---- Gitee 现有 release：tag -> id（翻页取全）
           declare -A GITEE_IDS
           page=1
           while : ; do
-            resp=$(curl -sf "$BASE/releases?access_token=$GITEE_TOKEN&per_page=100&page=$page")
+            resp=$(gitee GET "/releases?access_token=$GITEE_TOKEN&per_page=100&page=$page")
             n=$(jq 'length' <<<"$resp")
             [ "$n" -eq 0 ] && break
             while IFS=$'\t' read -r t i; do GITEE_IDS["$t"]="$i"; done < \
@@ -39,7 +55,9 @@ jobs:
           # ---- 遍历 GitHub releases（旧 → 新）
           mapfile -t RELS < <(gh api "$GH_API/releases?per_page=100" --paginate --slurp \
             | jq -r 'add | sort_by(.created_at) | .[] | [.tag_name, (.id|tostring)] | @tsv')
+          echo "GitHub releases：${#RELS[@]} 个"
 
+          created=0 updated=0 uploaded=0 skipped=0
           for rel in "${RELS[@]}"; do
             IFS=$'\t' read -r tag ghid <<<"$rel"
             info=$(gh api "$GH_API/releases/$ghid")
@@ -51,28 +69,29 @@ jobs:
               echo "创建 Gitee Release $tag"
               payload=$(jq -n --arg tag "$tag" --arg name "$name" --arg body "$body" \
                 '{tag_name:$tag, name:$name, body:$body}')
-              rid=$(curl -sf -X POST -H "Content-Type: application/json" \
-                -d "$payload" "$BASE/releases?access_token=$GITEE_TOKEN" | jq -r '.id' || true)
-              if [ -z "$rid" ] || [ "$rid" = "null" ]; then
-                echo "  创建失败，跳过 $tag"
-                continue
-              fi
+              # 创建失败直接终止整个 job：假成功比失败更耽误事
+              resp=$(gitee POST "/releases?access_token=$GITEE_TOKEN" \
+                -H "Content-Type: application/json" -d "$payload")
+              rid=$(jq -r '.id' <<<"$resp")
+              created=$((created+1))
             else
               rid="${GITEE_IDS[$tag]}"
-              detail=$(curl -sf "$BASE/releases/$rid?access_token=$GITEE_TOKEN")
+              detail=$(gitee GET "/releases/$rid?access_token=$GITEE_TOKEN")
               cur_name=$(jq -r '.name // ""' <<<"$detail")
               cur_body=$(jq -r '.body // ""' <<<"$detail")
               if [ "$cur_name" != "$name" ] || [ "$cur_body" != "$body" ]; then
                 echo "更新 $tag 的标题/说明"
                 payload=$(jq -n --arg tag "$tag" --arg name "$name" --arg body "$body" \
                   '{tag_name:$tag, name:$name, body:$body}')
-                curl -sf -X PUT -H "Content-Type: application/json" \
-                  -d "$payload" "$BASE/releases/$rid?access_token=$GITEE_TOKEN" >/dev/null || true
+                gitee PUT "/releases/$rid?access_token=$GITEE_TOKEN" \
+                  -H "Content-Type: application/json" -d "$payload" >/dev/null
+                updated=$((updated+1))
               fi
             fi
+            [ -z "$rid" ] || [ "$rid" = "null" ] && { echo "!! $tag 拿不到 Gitee release id，终止"; exit 1; }
 
-            # ---- 附件：跳过同名，上传缺失
-            have=$(curl -sf "$BASE/releases/$rid?access_token=$GITEE_TOKEN" \
+            # ---- 附件：跳过同名，上传缺失；上传失败直接终止
+            have=$(gitee GET "/releases/$rid?access_token=$GITEE_TOKEN" \
               | jq -r '.assets[]?.name' || true)
             while IFS=$'\t' read -r aid aname; do
               if grep -qxF "$aname" <<<"$have"; then
@@ -82,10 +101,10 @@ jobs:
               echo "  上传附件 $aname"
               gh api -H "Accept: application/octet-stream" \
                 "$GH_API/releases/assets/$aid" > "$aname"
-              curl -sf -X POST \
-                "$BASE/releases/$rid/attach_files?access_token=$GITEE_TOKEN" \
+              gitee POST "/releases/$rid/attach_files?access_token=$GITEE_TOKEN" \
                 -F "file=@$aname" >/dev/null
               rm -f "$aname"
+              uploaded=$((uploaded+1))
             done < <(jq -r '.assets[] | [(.id|tostring), .name] | @tsv' <<<"$info")
           done
-          echo "同步完成"
+          echo "同步完成：新建 $created，更新 $updated，上传附件 $uploaded"
