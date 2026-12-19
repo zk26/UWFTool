@@ -68,8 +68,9 @@ jobs:
             rid=""
             if [ -z "${GITEE_IDS[$tag]:-}" ]; then
               echo "创建 Gitee Release $tag"
-              payload=$(jq -n --arg tag "$tag" --arg name "$name" --arg body "$body" \
-                '{tag_name:$tag, name:$name, body:$body}')
+              # Gitee 建接口强制要求 target_commitish（分支或 SHA），缺了直接 400
+              payload=$(jq -n --arg tag "$tag" --arg name "$name" --arg body "$body" --arg tc "master" \
+                '{tag_name:$tag, name:$name, body:$body, target_commitish:$tc}')
               # 创建失败直接终止整个 job：假成功比失败更耽误事
               resp=$(gitee POST "/releases?access_token=$GITEE_TOKEN" \
                 -H "Content-Type: application/json" -d "$payload")
