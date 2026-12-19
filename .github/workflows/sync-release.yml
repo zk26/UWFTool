@@ -62,8 +62,10 @@ jobs:
           for rel in "${RELS[@]}"; do
             IFS=$'\t' read -r tag ghid <<<"$rel"
             info=$(gh api "$GH_API/releases/$ghid")
-            name=$(jq -r '.name // .tag_name' <<<"$info")
+            # 老版本 release 可能没有标题（name 为空串）：Gitee 要求标题、描述都非空
+            name=$(jq -r 'if ((.name // "") == "") then .tag_name else .name end' <<<"$info")
             body=$(jq -r '.body // ""' <<<"$info")
+            [ -n "$body" ] || body="$name"
 
             rid=""
             if [ -z "${GITEE_IDS[$tag]:-}" ]; then
