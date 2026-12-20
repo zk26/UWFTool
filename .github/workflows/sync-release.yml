@@ -25,18 +25,29 @@ jobs:
           # 带状态码的 Gitee 请求：非 2xx 时把响应体打出来，不再悄悄吞掉
           gitee() { # gitee <method> <path> [curl-extra-args...]
             local m="$1" p="$2"; shift 2
-            local code body
-            body=$(curl -s -w '\n%{http_code}' -X "$m" "$BASE$p" "$@")
-            code="${body##*$'\n'}"
-            body="${body%$'\n'*}"
-            if [ "$code" -lt 200 ] 2>/dev/null || [ "$code" -ge 300 ] 2>/dev/null; then
-              # 报错必须写 stderr（>&2）：函数 stdout 在命令替换里会被捕获进变量
-              echo "!! Gitee $m $p -> HTTP $code" >&2
-              echo "$body" | head -c 600 >&2
-              echo >&2
-              return 1
-            fi
-            printf '%s' "$body"
+            local code body try
+            for try in 1 2 3; do
+              body=$(curl -s -w '\n%{http_code}' -X "$m" "$BASE$p" "$@")
+              code="${body##*$'\n'}"
+              body="${body%$'\n'*}"
+              # HTTP 000 = 连接层失败（Gitee 偶发掐连接），隔几秒重试再判死
+              if [ "$code" = "000" ]; then
+                echo "  Gitee 网络抖动（HTTP 000），第 $try/3 次重试…" >&2
+                sleep $((try * 5))
+                continue
+              fi
+              if [ "$code" -lt 200 ] 2>/dev/null || [ "$code" -ge 300 ] 2>/dev/null; then
+                # 报错必须写 stderr（>&2）：函数 stdout 在命令替换里会被捕获进变量
+                echo "!! Gitee $m $p -> HTTP $code" >&2
+                echo "$body" | head -c 600 >&2
+                echo >&2
+                return 1
+              fi
+              printf '%s' "$body"
+              return 0
+            done
+            echo "!! Gitee $m $p 连续 3 次连不上（HTTP 000）" >&2
+            return 1
           }
 
           # ---- Gitee 现有 release：tag -> id（翻页取全）
