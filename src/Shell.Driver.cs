@@ -54,6 +54,7 @@ namespace UwfTeacher
             public string Provider = "";
             public List<string> Infs = new List<string>();
             public List<string> Ids = new List<string>();
+            public bool Enabled = true;   // 索引表里可停用：停用的包不参与分发安装
         }
 
         private readonly Window _owner;
@@ -74,7 +75,10 @@ namespace UwfTeacher
         private TextBox _folderBox;
         private WinButton _collectBtn, _indexBtn;
         private TextBlock _srcStatus;
-        private TextBox _indexBox;
+        private Border _indexHead;           // 索引表真表格：固定表头
+        private StackPanel _indexRows;       // 行容器（滚动区内）
+        private ScrollViewer _indexScroll;
+        private string _indexRoot = "";      // 索引表文件所在目录，格子改动写回 uwf_index.db
         private TextBlock _indexSummary;
         private Border _inputCard1, _inputCard2;
         private WinButton _startButton, _cancelButton;
@@ -247,15 +251,19 @@ namespace UwfTeacher
             Border iCard = Wui.Card("索引表（驱动包 → 硬件 ID）", out iBody, null);
             _indexSummary = Wui.Text("索引表为空：先收集驱动或选择驱动文件夹。", Wui.SizeCap, false, Wui.KTextMut);
             iBody.Children.Add(_indexSummary);
-            _indexBox = Wui.MonoInput(true);
-            _indexBox.IsReadOnly = true;
-            _indexBox.SetResourceReference(TextBox.BackgroundProperty, Wui.KCardSub);
-            _indexBox.SetResourceReference(TextBox.BorderBrushProperty, Wui.KDivider);
-            _indexBox.FontSize = Wui.SizeTiny;
-            _indexBox.MaxHeight = 140;
-            _indexBox.Margin = new Thickness(0, Wui.Space.Sm, 0, 0);
-            _indexBox.Visibility = Visibility.Collapsed;
-            iBody.Children.Add(_indexBox);
+            // 真表格：固定表头 + 滚动行区。每个可编辑格子点击弹出下拉（启用/包名/Provider/主硬件 ID），
+            // inf 数是解析出的固定事实，只读展示
+            _indexHead = IndexHeader();
+            _indexHead.Visibility = Visibility.Collapsed;
+            iBody.Children.Add(_indexHead);
+            _indexRows = new StackPanel();
+            _indexScroll = new ScrollViewer();
+            _indexScroll.MaxHeight = 320;
+            _indexScroll.Margin = new Thickness(0, Wui.Space.Sm, 0, 0);
+            _indexScroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+            _indexScroll.Content = _indexRows;
+            _indexScroll.Visibility = Visibility.Collapsed;
+            iBody.Children.Add(_indexScroll);
             body.Children.Add(iCard);
             _inputCard2 = iCard;
 
@@ -582,16 +590,9 @@ namespace UwfTeacher
                 catch { }   // 单个 inf 读不出来就跳过，不影响整包
             }
 
-            // 落盘：一行一个包 名称|Provider|inf文件|硬件ID分号串，下次进页面直接加载
-            StringBuilder sb = new StringBuilder();
-            foreach (DriverPkg p in pkgs)
-            {
-                sb.Append(p.Name.Replace('|', '_')).Append('|').Append((p.Provider ?? "").Replace('|', '_')).Append('|')
-                  .Append(string.Join(",", p.Infs.ToArray())).Append('|')
-                  .Append(string.Join(";", p.Ids.ToArray())).AppendLine();
-            }
-            try { File.WriteAllText(Path.Combine(root, "uwf_index.db"), sb.ToString(), Encoding.UTF8); }
-            catch (Exception ex) { Log.Warn("驱动索引表没能写入磁盘：" + ex.Message); }
+            // 落盘：一行一个包（含启用状态、目录名），下次进页面直接加载；索引根目录记下来供格子编辑写回
+            SaveIndexFile(root, pkgs);
+            _indexRoot = root;
 
             lock (_pkgLock)
             {
@@ -611,6 +612,7 @@ namespace UwfTeacher
             {
                 List<DriverPkg> pkgs = new List<DriverPkg>();
                 string baseDir = Path.GetDirectoryName(file);
+                _indexRoot = root;
                 foreach (string line in File.ReadAllLines(file, Encoding.UTF8))
                 {
                     string[] p = line.Split('|');
@@ -618,7 +620,9 @@ namespace UwfTeacher
                     DriverPkg pkg = new DriverPkg();
                     pkg.Name = p[0];
                     pkg.Provider = p[1];
-                    string dir = Path.Combine(baseDir, p[0]);
+                    // 第 6 段是真实目录名（索引表里可改名，Name 不再等于目录名），旧文件没有就退回用名称找
+                    string dirName = p.Length >= 6 && p[5].Length > 0 ? p[5] : p[0];
+                    string dir = Path.Combine(baseDir, dirName);
                     if (Directory.Exists(dir))
                     {
                         pkg.Dir = dir;
@@ -626,6 +630,7 @@ namespace UwfTeacher
                             if (File.Exists(Path.Combine(dir, inf))) pkg.Infs.Add(inf);
                     }
                     foreach (string id in p[3].Split(new char[] { ';' }, StringSplitOptions.RemoveEmptyEntries)) pkg.Ids.Add(id);
+                    if (p.Length >= 5) pkg.Enabled = p[4] != "0";
                     if (pkg.Dir.Length > 0 && pkg.Infs.Count > 0 && pkg.Ids.Count > 0) pkgs.Add(pkg);
                 }
                 lock (_pkgLock)
@@ -647,25 +652,251 @@ namespace UwfTeacher
         {
             List<DriverPkg> pkgs;
             lock (_pkgLock) pkgs = new List<DriverPkg>(_pkgs);
-            int idCount = 0;
-            StringBuilder sb = new StringBuilder();
+            if (_indexRows == null) return;
+
+            // 保留滚动位置：格子改完整表重建，别让用户看到跳顶
+            double off = _indexScroll.VerticalOffset;
+            _indexRows.Children.Clear();
+
+            int idCount = 0, offCount = 0;
             foreach (DriverPkg p in pkgs)
             {
-                idCount += p.Ids.Count;
-                string ids = p.Ids.Count > 0 ? p.Ids[0] + (p.Ids.Count > 1 ? " 等 " + p.Ids.Count + " 个" : "") : "—";
-                sb.AppendLine(p.Name + "  |  " + (p.Provider.Length > 0 ? p.Provider : "未知提供商") + "  |  " + p.Infs.Count + " 个 inf  |  " + ids);
+                if (p.Enabled) idCount += p.Ids.Count; else offCount++;
+                _indexRows.Children.Add(IndexRow(p));
             }
-            if (pkgs.Count == 0)
+            bool empty = pkgs.Count == 0;
+            _indexHead.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
+            _indexScroll.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
+            if (empty)
             {
                 _indexSummary.Text = "索引表为空：先收集驱动或选择驱动文件夹。";
-                _indexBox.Visibility = Visibility.Collapsed;
             }
             else
             {
-                _indexSummary.Text = "共 " + pkgs.Count + " 个驱动包，覆盖 " + idCount + " 个硬件 ID。执行时按每台机器缺驱动的设备自动匹配。";
-                _indexBox.Text = sb.ToString().TrimEnd();
-                _indexBox.Visibility = Visibility.Visible;
+                string stat = "共 " + pkgs.Count + " 个驱动包" + (offCount > 0 ? "（停用 " + offCount + " 个）" : "") +
+                              "，覆盖 " + idCount + " 个硬件 ID。执行时按每台机器缺驱动的设备自动匹配；点格子的下拉可直接改，改动自动保存。";
+                _indexSummary.Text = stat;
             }
+            Dispatcher.BeginInvoke(new Action(delegate { _indexScroll.ScrollToVerticalOffset(off); }));
+        }
+
+        // ---------------------------------------------------------------- 索引表真表格
+
+        /// <summary>表头与数据行共用的 5 列宽度：启用 | 包名 | Provider | inf | 硬件 ID。</summary>
+        private static void AddIndexCols(Grid g)
+        {
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(52) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(2, GridUnitType.Star) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(40) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.7, GridUnitType.Star) });
+        }
+
+        private Border IndexHeader()
+        {
+            Border h = new Border();
+            h.SetResourceReference(Border.BackgroundProperty, Wui.KCardSub);
+            h.Padding = new Thickness(Wui.Space.Md, 5, Wui.Space.Md, 5);
+            Grid g = new Grid();
+            AddIndexCols(g);
+            string[] titles = new string[] { "启用", "驱动包名", "Provider", "inf", "硬件 ID" };
+            for (int i = 0; i < titles.Length; i++)
+            {
+                TextBlock t = Wui.Text(titles[i], Wui.SizeCap, true, Wui.KTextMut);
+                t.VerticalAlignment = VerticalAlignment.Center;
+                Grid.SetColumn(t, i);
+                g.Children.Add(t);
+            }
+            h.Child = g;
+            return h;
+        }
+
+        /// <summary>一行 = 一个驱动包。可编辑格（启用/包名/Provider/主硬件 ID）点击弹下拉，改动即时写回索引文件。</summary>
+        private FrameworkElement IndexRow(DriverPkg p)
+        {
+            Border row = new Border();
+            row.BorderThickness = new Thickness(0, 0, 0, 1);
+            row.SetResourceReference(Border.BorderBrushProperty, Wui.KDivider);
+            row.Padding = new Thickness(Wui.Space.Md, 2, Wui.Space.Md, 2);
+            if (!p.Enabled) row.Opacity = 0.55;
+            Grid g = new Grid();
+            AddIndexCols(g);
+
+            // 启用
+            g.Children.Add(IndexCell(p.Enabled ? "启用" : "停用", p.Enabled ? Wui.KGreen : Wui.KRed, delegate(Border anchor)
+            {
+                ShowCellPopup(anchor, new string[] { "启用", "停用" }, p.Enabled ? 0 : 1, delegate(int i)
+                {
+                    bool on = i == 0;
+                    if (p.Enabled == on) return;
+                    p.Enabled = on;
+                    PersistIndex();
+                    RefreshIndexUi();
+                });
+            }));
+
+            // 包名：下拉选现有包名之一（改名不影响磁盘目录，目录名单独存档）
+            g.Children.Add(IndexCell(p.Name, Wui.KText, delegate(Border anchor)
+            {
+                List<string> names = DistinctValues(delegate(DriverPkg q) { return q.Name; });
+                ShowCellPopup(anchor, names.ToArray(), names.IndexOf(p.Name), delegate(int i)
+                {
+                    if (names[i] == p.Name) return;
+                    p.Name = names[i];
+                    PersistIndex();
+                    RefreshIndexUi();
+                });
+            }));
+
+            // Provider：下拉选全表出现过的 Provider；「未知提供商」代表空
+            string prov = p.Provider.Length > 0 ? p.Provider : "未知提供商";
+            g.Children.Add(IndexCell(prov, p.Provider.Length > 0 ? Wui.KTextMut : Wui.KTextMut2, delegate(Border anchor)
+            {
+                List<string> provs = DistinctValues(delegate(DriverPkg q) { return q.Provider.Length > 0 ? q.Provider : "未知提供商"; });
+                ShowCellPopup(anchor, provs.ToArray(), provs.IndexOf(prov), delegate(int i)
+                {
+                    string v = provs[i] == "未知提供商" ? "" : provs[i];
+                    if (v == p.Provider) return;
+                    p.Provider = v;
+                    PersistIndex();
+                    RefreshIndexUi();
+                });
+            }));
+
+            // inf 数：解析出的固定事实，只读
+            TextBlock infT = Wui.Text(p.Infs.Count.ToString(), Wui.SizeCap, false, Wui.KTextMut2);
+            infT.VerticalAlignment = VerticalAlignment.Center;
+            infT.Margin = new Thickness(6, 0, 4, 0);
+            Grid.SetColumn(infT, 3);
+            g.Children.Add(infT);
+
+            // 硬件 ID：下拉列出该包自己的全部 ID，选中哪个就把它提到首位作为主 ID（匹配按 StartsWith，首个 ID 只影响展示重点）
+            string ids = p.Ids.Count > 0 ? p.Ids[0] + (p.Ids.Count > 1 ? " 等 " + p.Ids.Count + " 个" : "") : "—";
+            g.Children.Add(IndexCell(ids, Wui.KTextMut, delegate(Border anchor)
+            {
+                if (p.Ids.Count == 0) return;
+                ShowCellPopup(anchor, p.Ids.ToArray(), 0, delegate(int i)
+                {
+                    string id = p.Ids[i];
+                    if (i == 0) return;
+                    p.Ids.Remove(id);
+                    p.Ids.Insert(0, id);
+                    PersistIndex();
+                    RefreshIndexUi();
+                });
+            }));
+
+            row.Child = g;
+            return row;
+        }
+
+        /// <summary>索引单元格：文字 + 小箭头，点击弹下拉。</summary>
+        private Border IndexCell(string text, string colorKey, Action<Border> open)
+        {
+            Border cell = new Border();
+            cell.Padding = new Thickness(6, 2, 4, 2);
+            cell.Background = Brushes.Transparent;
+            cell.Cursor = System.Windows.Input.Cursors.Hand;
+            cell.ToolTip = text;
+            StackPanel sp = Wui.HStack();
+            TextBlock t = Wui.Text(text, Wui.SizeCap, false, colorKey);
+            t.TextTrimming = TextTrimming.CharacterEllipsis;
+            t.VerticalAlignment = VerticalAlignment.Center;
+            sp.Children.Add(t);
+            System.Windows.Shapes.Path ch = Wui.Icon("chevron", Wui.KTextMut, 10);
+            ch.Margin = new Thickness(4, 0, 0, 0);
+            ch.VerticalAlignment = VerticalAlignment.Center;
+            sp.Children.Add(ch);
+            cell.Child = sp;
+            cell.MouseLeftButtonUp += delegate { open(cell); };
+            return cell;
+        }
+
+        /// <summary>按取值去重（保持首次出现顺序），供包名 / Provider 下拉选项用。</summary>
+        private List<string> DistinctValues(Func<DriverPkg, string> get)
+        {
+            List<DriverPkg> pkgs;
+            lock (_pkgLock) pkgs = new List<DriverPkg>(_pkgs);
+            List<string> vals = new List<string>();
+            foreach (DriverPkg p in pkgs)
+            {
+                string v = get(p);
+                if (v.Length > 0 && !vals.Contains(v)) vals.Add(v);
+            }
+            return vals;
+        }
+
+        /// <summary>格子下拉弹层：样式与 Wui.Dropdown 弹层一致；ListBox 自带虚拟化，上千个 ID 也不卡。</summary>
+        private void ShowCellPopup(FrameworkElement anchor, string[] items, int current, Action<int> pick)
+        {
+            if (items == null || items.Length == 0) return;
+            if (_busySrc) return;   // 收集/建索引进行中不弹：文件正在写
+            ListBox list = new ListBox();
+            list.Style = null;
+            list.ItemContainerStyle = (Style)Application.Current.Resources["LbItem"];
+            list.SetResourceReference(ListBox.BackgroundProperty, Wui.KCard);
+            list.SetResourceReference(ListBox.ForegroundProperty, Wui.KText);
+            list.BorderThickness = new Thickness(0);
+            list.MaxHeight = 280;
+            foreach (string it in items) list.Items.Add(Wui.Wrap(Wui.Text(it, Wui.SizeCap, false, Wui.KText)));
+            Border card = new Border();
+            card.Margin = new Thickness(0, 3, 0, 0);
+            card.CornerRadius = new CornerRadius(Wui.Radius.Control + 2);
+            card.BorderThickness = new Thickness(1);
+            card.SetResourceReference(Border.BackgroundProperty, Wui.KCard);
+            card.SetResourceReference(Border.BorderBrushProperty, Wui.KBorder);
+            card.Padding = new Thickness(4);
+            card.Child = list;
+            Popup pop = new Popup();
+            pop.Placement = PlacementMode.Bottom;
+            pop.PlacementTarget = anchor;
+            pop.StaysOpen = false;
+            pop.AllowsTransparency = true;
+            pop.Child = card;
+            card.MinWidth = Math.Max(120, anchor.ActualWidth);
+            list.PreviewMouseLeftButtonUp += delegate
+            {
+                if (list.SelectedIndex >= 0)
+                {
+                    pop.IsOpen = false;
+                    pick(list.SelectedIndex);
+                }
+            };
+            pop.IsOpen = true;
+            if (current >= 0 && current < items.Length)
+            {
+                list.SelectedIndex = current;
+                list.ScrollIntoView(list.SelectedItem);
+            }
+        }
+
+        /// <summary>把当前索引表写回磁盘（格子改动、启停用都会调用）。</summary>
+        private void PersistIndex()
+        {
+            if (_indexRoot.Length == 0) return;
+            List<DriverPkg> pkgs;
+            lock (_pkgLock) pkgs = new List<DriverPkg>(_pkgs);
+            SaveIndexFile(_indexRoot, pkgs);
+        }
+
+        /// <summary>索引文件格式：名称|Provider|inf文件|硬件ID分号串|启用1或0|目录名（后两段旧文件可缺省）。</summary>
+        private void SaveIndexFile(string root, List<DriverPkg> pkgs)
+        {
+            try
+            {
+                StringBuilder sb = new StringBuilder();
+                foreach (DriverPkg p in pkgs)
+                {
+                    sb.Append(p.Name.Replace('|', '_')).Append('|').Append((p.Provider ?? "").Replace('|', '_')).Append('|')
+                      .Append(string.Join(",", p.Infs.ToArray())).Append('|')
+                      .Append(string.Join(";", p.Ids.ToArray())).Append('|')
+                      .Append(p.Enabled ? "1" : "0").Append('|')
+                      .Append(p.Dir.Length > 0 ? new DirectoryInfo(p.Dir).Name.Replace('|', '_') : p.Name.Replace('|', '_'))
+                      .AppendLine();
+                }
+                File.WriteAllText(Path.Combine(root, "uwf_index.db"), sb.ToString(), Encoding.UTF8);
+            }
+            catch (Exception ex) { Log.Warn("驱动索引表没能写入磁盘：" + ex.Message); }
         }
 
         private void SetSrcStatus(string text, string colorKey)
@@ -710,18 +941,21 @@ namespace UwfTeacher
         {
             if (_runner != null && _runner.Running) return;
             if (_busySrc) { Wui.Message(_owner, "提示", "正在收集驱动 / 生成索引表，等它完成再开始。"); return; }
+            int pkgTotal, pkgOn;
             lock (_pkgLock)
             {
-                if (_pkgs.Count == 0) { Wui.Message(_owner, "提示", "索引表是空的：请先「收集驱动并建索引」。"); return; }
+                pkgTotal = _pkgs.Count;
+                pkgOn = 0;
+                foreach (DriverPkg p in _pkgs) if (p.Enabled) pkgOn++;
+                if (pkgTotal == 0) { Wui.Message(_owner, "提示", "索引表是空的：请先「收集驱动并建索引」。"); return; }
+                if (pkgOn == 0) { Wui.Message(_owner, "提示", "索引表里没有启用的驱动包：在表格里把要装的包改回「启用」。"); return; }
             }
             List<Machine> t = Checked();
             if (t.Count == 0) { Wui.Message(_owner, "提示", "请先勾选计算机。"); return; }
 
-            int pkgCount;
-            lock (_pkgLock) pkgCount = _pkgs.Count;
             string text =
                 "将自动连续执行 6 个阶段（中途不再逐步确认）：关保护 → 重启 → 等在线 → 分发并安装驱动 → 恢复还原 → 重启生效，目标 " + t.Count + " 台。\r\n" +
-                "驱动索引表：" + pkgCount + " 个驱动包（执行时每台机器按缺驱动设备自动匹配）。\r\n" +
+                "驱动索引表：启用 " + pkgOn + " / 共 " + pkgTotal + " 个驱动包（停用的不参与，执行时每台机器按缺驱动设备自动匹配）。\r\n" +
                 "重启期间机器离线 1–2 分钟，请确认没有学生正在使用。\r\n\r\n" +
                 "确认开始？";
             if (!Wui.Confirm(_owner, "开始打驱动", text)) return;
@@ -898,7 +1132,10 @@ namespace UwfTeacher
 
             List<DriverPkg> pkgs;
             lock (_pkgLock) pkgs = new List<DriverPkg>(_pkgs);
-            if (pkgs.Count == 0) { Wui.Message(_owner, "提示", "索引表是空的：请先收集驱动。"); if (done != null) done(); return; }
+            List<DriverPkg> on = new List<DriverPkg>();
+            foreach (DriverPkg p in pkgs) if (p.Enabled) on.Add(p);
+            if (on.Count == 0) { Wui.Message(_owner, "提示", "启用的驱动包为 0 个：索引表里把要装的包设回「启用」。"); if (done != null) done(); return; }
+            pkgs = on;
 
             SetStatusRunning(_s4);
             SetButtons(false);
