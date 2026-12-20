@@ -60,7 +60,9 @@ namespace UwfTeacher
         {
             v = null;
             if (string.IsNullOrEmpty(s)) return false;
-            Match m = Regex.Match(s, @"v?(\d+\.\d+\.\d+)");
+            // 两段也要认：x.y.0 的版本 ShortVersion 显示成 "v5.2"（build=0 只显示两段），
+            // 只认三段的话 5.2.4 和 5.2 比较会解析失败 → 永远判“已是最新”，收不到推送
+            Match m = Regex.Match(s, @"v?(\d+\.\d+(?:\.\d+)?)");
             return m.Success && Version.TryParse(m.Groups[1].Value, out v);
         }
 
