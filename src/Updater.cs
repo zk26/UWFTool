@@ -231,12 +231,24 @@ namespace UwfTeacher
 
         // ---------------------------------------------------------------- 更新编排（UI）
 
-        /// <summary>启动时后台检查：有新版本 → 红点 + 提醒（可现在更新 / 稍后更新）。</summary>
+        /// <summary>启动时后台检查 + 每 2 小时周期复检：有新版本 → 红点 + 提醒（可现在更新 / 稍后更新）。</summary>
         public static void StartupCheck(WShell shell)
         {
             // SynchronizationContext 只在 UI 线程上存在，必须在这里捕获，
             // 到后台线程里取永远是 null（之前的写法就是踩了这个坑）
             System.Threading.SynchronizationContext ui = System.Threading.SynchronizationContext.Current;
+            CheckNotifyLater(shell, ui);
+            // 程序可能长期挂着不关：只靠启动时查一次，挂一天也收不到新版本提醒，
+            // 所以挂个周期计时器每 2 小时自动复检（点过“稍后”的版本不会重复弹）
+            System.Windows.Threading.DispatcherTimer timer = new System.Windows.Threading.DispatcherTimer();
+            timer.Interval = TimeSpan.FromHours(2);
+            timer.Tick += delegate { CheckNotifyLater(shell, ui); };
+            timer.Start();
+        }
+
+        /// <summary>后台查最新版，查到后回 UI 线程弹提醒。</summary>
+        private static void CheckNotifyLater(WShell shell, System.Threading.SynchronizationContext ui)
+        {
             Task.Factory.StartNew(delegate
             {
                 Release rel = CheckLatest();
