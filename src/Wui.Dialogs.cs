@@ -406,6 +406,8 @@ namespace UwfTeacher
             int dSize = IntOf(diskSize, -1), dWarn = IntOf(diskWarn, -1), dCrit = IntOf(diskCrit, -1);
             if (rSize < 256) { Message(w, "数值不合法", "内存（RAM）缓存上限至少 256 MB。"); return null; }
             if (dSize < 1024) { Message(w, "数值不合法", "磁盘（DISK）缓存上限至少 1024 MB——切到磁盘缓存时，UWF 会按这个大小在系统盘上创建缓存文件。"); return null; }
+            if (rWarn < 0 || rCrit < 0) { Message(w, "数值不合法", "请填写内存（RAM）的警告阈值和严重阈值（不需要可填 0）。"); return null; }
+            if (dWarn < 0 || dCrit < 0) { Message(w, "数值不合法", "请填写磁盘（DISK）的警告阈值和严重阈值（不需要可填 0）。"); return null; }
             if (rWarn > rSize || rCrit > rSize) { Message(w, "数值不合法", "内存（RAM）的阈值不能大于它的缓存上限（" + rSize + " MB）。"); return null; }
             if (dWarn > dSize || dCrit > dSize) { Message(w, "数值不合法", "磁盘（DISK）的阈值不能大于它的缓存上限（" + dSize + " MB）。"); return null; }
             if (rWarn > 0 && rCrit > 0 && rCrit < rWarn) { Message(w, "数值不合法", "内存（RAM）的严重阈值不能小于警告阈值。"); return null; }
@@ -570,6 +572,7 @@ namespace UwfTeacher
                 int size = IntOf(sizeBox, -1), warn = IntOf(warnBox, -1), crit = IntOf(critBox, -1);
                 string err = null;
                 if (size < minSize) err = "上限不能小于 " + minSize + " MB" + (disk ? "——磁盘缓存会按这个大小在系统盘上创建缓存文件。" : "。");
+                else if (warn < 0 || crit < 0) err = "请填写警告阈值和严重阈值（不需要可填 0）。";
                 else if (warn > size) err = "警告阈值不能大于上限。";
                 else if (crit > size) err = "严重阈值不能大于上限。";
                 else if (crit < warn) err = "严重阈值不能小于警告阈值。";

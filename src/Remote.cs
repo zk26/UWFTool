@@ -819,6 +819,8 @@ namespace UwfTeacher
                     if (p.Length >= 2 && int.TryParse(p[1], out a)) st.Free = a;
                     if (p.Length >= 3 && int.TryParse(p[2], out a)) st.Max = a;
                     if (p.Length >= 4 && int.TryParse(p[3], out a)) st.Type = a;
+                    if (p.Length >= 5 && int.TryParse(p[4], out a)) st.Warn = a;
+                    if (p.Length >= 6 && int.TryParse(p[5], out a)) st.Crit = a;
                 }
                 else if (line.StartsWith("VOL="))
                 {
@@ -1035,8 +1037,10 @@ namespace UwfTeacher
             ps.AppendLine("$s=Get-CimInstance -Namespace $ns -Class UWF_Servicing");
             ps.AppendLine("'SERV=' + [int]$s.CurrentEnabled + '|' + [int]$s.NextEnabled");
             ps.AppendLine("$o=Get-CimInstance -Namespace $ns -Class UWF_Overlay");
-            ps.AppendLine("$oc=Get-CimInstance -Namespace $ns -Class UWF_OverlayConfig");
-            ps.AppendLine("'OVL=' + $o.OverlayConsumption + '|' + $o.AvailableSpace + '|' + $oc.MaximumSize + '|' + $oc.Type");
+            // UWF_OverlayConfig 有「当前会话 / 下次会话」两个实例，必须只取当前会话：
+            // 否则 $oc.MaximumSize / $oc.Type 会变成数组拼接（如 "4096 8192"），解析失败，上限和类型恒为未知
+            ps.AppendLine("$oc=Get-CimInstance -Namespace $ns -Class UWF_OverlayConfig | Where-Object { $_.CurrentSession } | Select-Object -First 1");
+            ps.AppendLine("'OVL=' + $o.OverlayConsumption + '|' + $o.AvailableSpace + '|' + $oc.MaximumSize + '|' + $oc.Type + '|' + $o.WarningOverlayThreshold + '|' + $o.CriticalOverlayThreshold");
             ps.AppendLine("Get-CimInstance -Namespace $ns -Class UWF_Volume | ForEach-Object { 'VOL=' + $_.DriveLetter + '|' + $_.VolumeName + '|' + [int]$_.CurrentSession + '|' + [int]$_.Protected }");
             ps.AppendLine("'OK=1'");
             ps.AppendLine("} catch { 'ERR=' + $_.Exception.GetType().Name }");

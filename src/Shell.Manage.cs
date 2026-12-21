@@ -932,7 +932,14 @@ namespace UwfTeacher
 
             if (!sizeChanged && !warnChanged && !critChanged)
             {
-                Wui.Message(this, "无需应用", "当前生效类型的缓存设置没有变化，不需要提交。");
+                // 当前生效类型没变化：另一种类型的参数可能改过，仍然记下来（否则改了白改）
+                bool saved = _settings.RamSizeMb != ramSize || _settings.RamWarnMb != ramWarn || _settings.RamCritMb != ramCrit ||
+                             _settings.DiskSizeMb != diskSize || _settings.DiskWarnMb != diskWarn || _settings.DiskCritMb != diskCrit;
+                RememberOverlaySettings(ramSize, ramWarn, ramCrit, diskSize, diskWarn, diskCrit);
+                if (saved) Log.Info("当前生效类型的缓存设置没有变化；另一套参数已记住（切换生效类型时自动套用）。");
+                Wui.Message(this, "无需应用", saved
+                    ? "当前生效类型的缓存设置没有变化，不需要提交。\r\n\r\n另一套参数的修改已记住，切换生效类型时会自动套用。"
+                    : "当前生效类型的缓存设置没有变化，不需要提交。");
                 return;
             }
 
@@ -996,8 +1003,10 @@ namespace UwfTeacher
                 if (!Wui.Confirm(this, "需要先关闭保护",
                     "切换生效类型前，UWF 要求当前会话先『关闭保护』。\r\n\r\n现在帮你关闭保护并重启吗？\r\n" +
                     "重启后回到本页，再点一次「切换生效类型…」完成切换。")) return;
+                // 重启会丢掉页面输入：先把两套参数记进设置，回来时输入框直接带出这次的值
+                RememberOverlaySettings(ramSize, ramWarn, ramCrit, diskSize, diskWarn, diskCrit);
                 RunMasked(delegate { RunActionSilent(Uwf.DisableProtection()); });
-                Log.Info("为切换覆盖层生效类型，已排队关闭保护，等待重启。");
+                Log.Info("为切换覆盖层生效类型，已排队关闭保护并记住缓存参数，等待重启。");
                 ReloadState(false);
                 UwfResult rr = Uwf.RestartNow();
                 if (!rr.Ok)
