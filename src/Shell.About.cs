@@ -55,8 +55,7 @@ namespace UwfTeacher
             StackPanel aBody;
             Border aCard = Wui.Card("作者", out aBody, null);
             TextBlock a1 = Wui.Wrap(Wui.Text(
-                "小可（ZKe²⁶）——一线机房教师，写工具解决自己机房里的实际问题，也把这些工具分享给同行。" +
-                "UWFtool 的每一次更新都来自真实机房场景的反馈，欢迎通过 GitHub Issues 提问题和建议。",
+                "小可（ZKe²⁶）——UWFtool 的每一次更新都来自真实机房场景的反馈，欢迎通过 GitHub Issues 提问题和建议。",
                 Wui.SizeBody, false, Wui.KText));
             a1.LineHeight = 20;
             aBody.Children.Add(a1);

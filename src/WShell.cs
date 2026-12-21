@@ -1178,33 +1178,6 @@ namespace UwfTeacher
             cBody.Children.Add(allLogs);
             AddCard(stack, logCfg);
 
-            StackPanel abBody;
-            Border about = Wui.Card("关于", out abBody, null);
-            StackPanel aboutRow = Wui.HStack();
-            aboutRow.Children.Add(Wui.AppLogo(46));
-            StackPanel aboutText = Wui.VStack();
-            aboutText.Margin = new Thickness(Wui.Space.Lg, 0, 0, 0);
-            aboutText.VerticalAlignment = VerticalAlignment.Center;
-            aboutText.Children.Add(Wui.Text("UWFtool", Wui.SizeH2, true, Wui.KText));
-            TextBlock av = Wui.Text("版本 " + ShortVersion + "   ·   开发者：小可", Wui.SizeCap, false, Wui.KTextMut);
-            av.Margin = new Thickness(0, 2, 0, 0);
-            aboutText.Children.Add(av);
-            TextBlock site = Wui.Text("www.ikee002.top", Wui.SizeCap, false, Wui.KAccent);
-            site.Margin = new Thickness(0, 2, 0, 0);
-            site.Cursor = Cursors.Hand;
-            site.MouseLeftButtonDown += delegate
-            {
-                try { Process.Start("http://www.ikee002.top"); }
-                catch (Exception ex) { Wui.Message(this, "提示", "无法打开浏览器：" + ex.Message); }
-            };
-            aboutText.Children.Add(site);
-            aboutRow.Children.Add(aboutText);
-            abBody.Children.Add(aboutRow);
-            TextBlock ad = Wui.Wrap(Wui.Text("只调用 Windows 自带的 UWF 接口，不收集、不上传任何数据。", Wui.SizeTiny, false, Wui.KTextMut2));
-            ad.Margin = new Thickness(0, Wui.Space.Md, 0, 0);
-            abBody.Children.Add(ad);
-            AddCard(stack, about);
-
             RebuildLogView();
             return page;
         }

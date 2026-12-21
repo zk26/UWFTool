@@ -526,7 +526,10 @@ namespace UwfTeacher
         private string ExportDriversRemote(Machine m, string localRoot)
         {
             const string remoteTmp = @"C:\Windows\Temp\UWFTeacher\drv_src";
-            UwfResult r = Remote.Exec(TargetFor(m), "pnputil.exe /export-driver * " + remoteTmp, 600000);
+            // pnputil /export-driver 要求目标目录必须已存在，否则报「缺少或无效的目标目录」
+            UwfResult mk = Remote.Exec(TargetFor(m), "if not exist \"" + remoteTmp + "\" mkdir \"" + remoteTmp + "\"", 60000);
+            if (!mk.Ok) return "学生机上创建临时目录失败：" + Wui.Short(mk.All, 200);
+            UwfResult r = Remote.Exec(TargetFor(m), "pnputil.exe /export-driver * \"" + remoteTmp + "\"", 600000);
             if (!r.Ok) return "学生机导出失败：" + Wui.Short(r.All, 200);
             if (_stopSrc)
             {
