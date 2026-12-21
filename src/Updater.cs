@@ -462,6 +462,9 @@ namespace UwfTeacher
             Grid body;
             Wui.Frame(w, "软件更新", out body, 380, 0, false, true, true);
             Wui.Center(w, shell);
+            // Frame 的高度自适应会连宽度一起自适应（WidthAndHeight）：进度文字一变窗口就跟着抖，
+            // 这里锁死宽度、只留高度自适应
+            w.SizeToContent = SizeToContent.Height;
             body.Margin = new Thickness(22);
             body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -483,6 +486,7 @@ namespace UwfTeacher
 
             TextBlock status = Wui.Text("准备下载…", Wui.SizeCap, false, Wui.KTextMut);
             status.Margin = new Thickness(0, 10, 0, 16);
+            status.TextTrimming = TextTrimming.CharacterEllipsis;   // 单行省略，长文字不换行推高窗口
             Grid.SetRow(status, 2);
             body.Children.Add(status);
 
