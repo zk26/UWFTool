@@ -457,13 +457,11 @@ namespace UwfTeacher
 
             Window w = new Window();
             w.Title = "软件更新";
-            w.Width = 380;
-            w.SizeToContent = SizeToContent.Height;
-            w.WindowStartupLocation = WindowStartupLocation.CenterOwner;
-            w.WindowStyle = WindowStyle.None;
-            w.AllowsTransparency = false;
-            w.ResizeMode = ResizeMode.NoResize;
-            Grid body = new Grid();
+            // 走统一弹窗框架：实底圆角卡 + 1px 边框 + 投影。之前是手工裸窗，没背景没边框，
+            // 白窗叠在浅色页面上几乎看不出来（纯白底是「等待进度」类弹窗的既有约定）
+            Grid body;
+            Wui.Frame(w, "软件更新", out body, 380, 0, false, true, true);
+            Wui.Center(w, shell);
             body.Margin = new Thickness(22);
             body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             body.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -493,8 +491,6 @@ namespace UwfTeacher
             cancel.HorizontalAlignment = HorizontalAlignment.Right;
             Grid.SetRow(cancel, 3);
             body.Children.Add(cancel);
-            w.Content = body;
-            Wui.ApplyChrome(w, 0);
 
             string dir = Path.Combine(Path.GetTempPath(), "UWFToolUpdate");
             string setupPath = Path.Combine(dir, "UWFtool-Setup-v" + rel.Ver + ".exe");

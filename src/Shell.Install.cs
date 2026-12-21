@@ -14,7 +14,7 @@ namespace UwfTeacher
     {
         private enum StepStatus { Pending, Current, Done }
 
-        private class InstallStep : Grid
+        private class InstallStep : Border
         {
             public TextBlock NumText;
             public Border NumBox;
@@ -22,14 +22,20 @@ namespace UwfTeacher
             public TextBlock Desc;
             public WinButton Action;
             public Border Ring;
+            private readonly Grid inner;
 
             public InstallStep(int index, string title, string desc, string buttonText)
             {
                 Height = 64;
                 Margin = new Thickness(0, 0, 0, Wui.Space.Sm);
-                ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(34) });
-                ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                // 软底 Border 化：圆角与外层卡片一致，蓝/绿高亮行不再顶着方角出框
+                CornerRadius = new CornerRadius(Wui.Radius.Card);
+                Padding = new Thickness(Wui.Space.Md, 4, Wui.Space.Md, 4);
+                inner = new Grid();
+                inner.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(34) });
+                inner.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                inner.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                Child = inner;
 
                 Ring = new Border();
                 Ring.Width = 26;
@@ -45,7 +51,7 @@ namespace UwfTeacher
                 NumBox = Ring;
                 Ring.Child = NumText;
                 SetResourceReference(BackgroundProperty, Wui.KCard);
-                Children.Add(Ring);
+                inner.Children.Add(Ring);
                 Grid.SetColumn(Ring, 0);
 
                 StackPanel mid = Wui.VStack();
@@ -56,13 +62,13 @@ namespace UwfTeacher
                 Desc.TextWrapping = TextWrapping.Wrap;
                 Desc.Margin = new Thickness(0, 2, 0, 0);
                 mid.Children.Add(Desc);
-                Children.Add(mid);
+                inner.Children.Add(mid);
                 Grid.SetColumn(mid, 1);
 
                 Action = Wui.Button(buttonText);
                 Action.Padding = new Thickness(12, 6, 12, 7);
                 Action.VerticalAlignment = VerticalAlignment.Center;
-                Children.Add(Action);
+                inner.Children.Add(Action);
                 Grid.SetColumn(Action, 2);
             }
 

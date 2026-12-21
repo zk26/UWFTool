@@ -371,7 +371,9 @@ namespace UwfTeacher
         /// <summary>设置页的卡片强制实底：卡片透明度不该把设置页自己也透花。</summary>
         private static void SolidCard(Border card)
         {
-            card.SetResourceReference(Border.BackgroundProperty, Wui.KCardSub);
+            // 与其他页面统一用白卡（KCard）。之前用 KCardSub 灰底是为了防卡片透明度透花，
+            // 但整页只有设置发灰反而突兀——现在设置页同样跟随全局卡片底色
+            card.SetResourceReference(Border.BackgroundProperty, Wui.KCard);
         }
 
         /// <summary>侧栏/顶栏不透明度拖动：有背景图才实时套，否则只存值。</summary>

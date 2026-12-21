@@ -74,6 +74,8 @@ namespace UwfTeacher
         private TextBox _drvDir;
         private TextBox _folderBox;
         private WinButton _collectBtn, _indexBtn;
+        private WinButton _cancelCollectBtn;   // 取消收集：只在收集进行中亮起
+        private volatile bool _stopSrc;        // 收集取消标记：本地 pnputil 杀进程、远程跳过拷回、不再建索引
         private TextBlock _srcStatus;
         private Border _indexHead;           // 索引表真表格：固定表头
         private StackPanel _indexRows;       // 行容器（滚动区内）
@@ -173,7 +175,7 @@ namespace UwfTeacher
             Grid modeRow = new Grid();
             modeRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             modeRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            TextBlock sl = Wui.Text("收集来源", Wui.SizeBody, false, Wui.KText);
+            TextBlock sl = Wui.Text("来源", Wui.SizeBody, false, Wui.KText);
             sl.VerticalAlignment = VerticalAlignment.Center;
             modeRow.Children.Add(sl);
             _srcPick = new Wui.Dropdown();
@@ -191,19 +193,55 @@ namespace UwfTeacher
             dirRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             dirRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             dirRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            TextBlock dl = Wui.Text("存到目录", Wui.SizeBody, false, Wui.KText);
+            TextBlock dl = Wui.Text("存放目录", Wui.SizeBody, false, Wui.KText);
             dl.VerticalAlignment = VerticalAlignment.Center;
             dirRow.Children.Add(dl);
             _drvDir = Wui.Input(Path.Combine(Paths.DataDir, "drivers"));
             _drvDir.Margin = new Thickness(Wui.Space.Md, 0, Wui.Space.Md, 0);
             Grid.SetColumn(_drvDir, 1);
             dirRow.Children.Add(_drvDir);
+            WinButton drvBrowse = Wui.Button("浏览…");
+            drvBrowse.Click += delegate
+            {
+                System.Windows.Forms.FolderBrowserDialog dlg = new System.Windows.Forms.FolderBrowserDialog();
+                dlg.Description = "选择驱动收集存放的目录";
+                if (!Directory.Exists(_drvDir.Text.Trim())) dlg.SelectedPath = _drvDir.Text.Trim();
+                if (dlg.ShowDialog() == System.Windows.Forms.DialogResult.OK) _drvDir.Text = dlg.SelectedPath;
+            };
+            Grid.SetColumn(drvBrowse, 2);
+            dirRow.Children.Add(drvBrowse);
+            sBody.Children.Add(dirRow);
+
+            Grid btnRow = new Grid();
+            btnRow.Margin = new Thickness(0, Wui.Space.Md, 0, 0);
+            btnRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            btnRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            StackPanel collectBtns = Wui.HStack();
             _collectBtn = Wui.PrimaryButton("收集驱动并建索引");
             _collectBtn.Padding = new Thickness(14, 6, 14, 7);
             _collectBtn.Click += delegate { CollectDrivers(); };
-            Grid.SetColumn(_collectBtn, 2);
-            dirRow.Children.Add(_collectBtn);
-            sBody.Children.Add(dirRow);
+            collectBtns.Children.Add(_collectBtn);
+            _cancelCollectBtn = Wui.Button("取消收集");
+            _cancelCollectBtn.Padding = new Thickness(14, 6, 14, 7);
+            _cancelCollectBtn.Margin = new Thickness(Wui.Space.Sm, 0, 0, 0);
+            _cancelCollectBtn.IsEnabled = false;   // 只有开始收集了才亮
+            _cancelCollectBtn.Click += delegate
+            {
+                if (!_busySrc) return;
+                _stopSrc = true;
+                _cancelCollectBtn.IsEnabled = false;
+                SetSrcStatus("正在取消收集…", Wui.KAmber);
+                LogLine("用户取消收集驱动。");
+            };
+            collectBtns.Children.Add(_cancelCollectBtn);
+            btnRow.Children.Add(collectBtns);
+            _srcStatus = Wui.Text("还没收集驱动。收集或选好文件夹后自动生成索引表。", Wui.SizeCap, false, Wui.KTextMut);
+            _srcStatus.VerticalAlignment = VerticalAlignment.Center;
+            _srcStatus.Margin = new Thickness(Wui.Space.Md, 0, 0, 0);
+            _srcStatus.TextTrimming = TextTrimming.CharacterEllipsis;
+            Grid.SetColumn(_srcStatus, 1);
+            btnRow.Children.Add(_srcStatus);
+            sBody.Children.Add(btnRow);
 
             Grid folderRow = new Grid();
             folderRow.Margin = new Thickness(0, Wui.Space.Md, 0, 0);
@@ -434,8 +472,10 @@ namespace UwfTeacher
             string root = DriverRoot();
 
             _busySrc = true;
+            _stopSrc = false;
             _collectBtn.IsEnabled = false;
             _indexBtn.IsEnabled = false;
+            _cancelCollectBtn.IsEnabled = true;
             Machine srcM = src > 0 ? _candidates[src - 1] : null;
             string srcName = srcM != null ? srcM.DisplayName + "（" + srcM.Name + "）" : "教师机本机";
             SetSrcStatus("正在从 " + srcName + " 收集驱动…（pnputil 导出，可能要几分钟）", Wui.KAmber);
@@ -456,17 +496,27 @@ namespace UwfTeacher
                     {
                         err = ExportDriversRemote(srcM, root);
                     }
-                    if (err.Length == 0) BuildIndex(root);
+                    if (_stopSrc) err = "已取消";           // 取消后不再建索引，已导出的部分保留
+                    else if (err.Length == 0) BuildIndex(root);
                 }
                 catch (Exception ex)
                 {
                     err = ex.Message;
                 }
+                bool cancelled = _stopSrc;
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
                     _busySrc = false;
+                    _stopSrc = false;
                     _collectBtn.IsEnabled = true;
                     _indexBtn.IsEnabled = true;
+                    _cancelCollectBtn.IsEnabled = false;
+                    if (cancelled)
+                    {
+                        SetSrcStatus("已取消收集。已导出的驱动保留，可点「只重建索引表」生成索引。", Wui.KAmber);
+                        LogLine("收集驱动已取消。");
+                        return;
+                    }
                     if (err.Length > 0)
                     {
                         SetSrcStatus("收集失败：" + err, Wui.KRed);
@@ -481,8 +531,8 @@ namespace UwfTeacher
             });
         }
 
-        /// <summary>教师机本机导出驱动（pnputil /export-driver，Win8+ 可用）。</summary>
-        private static string ExportDriversLocal(string dir)
+        /// <summary>教师机本机导出驱动（pnputil /export-driver，Win8+ 可用）。每 200ms 查一次取消标记，取消即杀进程。</summary>
+        private string ExportDriversLocal(string dir)
         {
             ProcessStartInfo psi = new ProcessStartInfo("pnputil.exe", "/export-driver * \"" + dir.TrimEnd('\\') + "\"");
             psi.CreateNoWindow = true;
@@ -491,29 +541,46 @@ namespace UwfTeacher
             psi.RedirectStandardError = true;
             using (Process p = Process.Start(psi))
             {
+                while (!p.WaitForExit(200))
+                {
+                    if (_stopSrc)
+                    {
+                        try { p.Kill(); } catch { }
+                        return "已取消";
+                    }
+                }
+                if (_stopSrc) return "已取消";
                 string output = p.StandardOutput.ReadToEnd() + p.StandardError.ReadToEnd();
-                p.WaitForExit();
                 if (p.ExitCode != 0) return "pnputil 退出码 " + p.ExitCode + "：" + Wui.Short(output, 200);
             }
             return "";
         }
 
-        /// <summary>学生机导出驱动：远程执行 pnputil，再把导出的目录拷回教师机，最后清掉学生机上的临时目录。</summary>
+        /// <summary>学生机导出驱动：远程执行 pnputil，再把导出的目录拷回教师机，最后清掉学生机上的临时目录。
+        /// 取消时：远程 pnputil 无法中断（等它跑完），拷回阶段跳过并照常清理临时目录。</summary>
         private string ExportDriversRemote(Machine m, string localRoot)
         {
             const string remoteTmp = @"C:\Windows\Temp\UWFTeacher\drv_src";
             UwfResult r = Remote.Exec(TargetFor(m), "pnputil.exe /export-driver * " + remoteTmp, 600000);
             if (!r.Ok) return "学生机导出失败：" + Wui.Short(r.All, 200);
+            if (_stopSrc)
+            {
+                Remote.Exec(TargetFor(m), "rd /s /q \"" + remoteTmp + "\"", 60000);
+                return "已取消";
+            }
 
             string unc = Remote.UncOf(TargetFor(m), remoteTmp);
             if (!Directory.Exists(unc)) return "学生机上没找到导出目录：" + remoteTmp;
+            bool stopped = false;
             foreach (string d in Directory.GetDirectories(unc))
             {
+                if (_stopSrc) { stopped = true; break; }
                 string name = new DirectoryInfo(d).Name;
                 string dest = Path.Combine(localRoot, name);
                 CopyDir(d, dest);
             }
             Remote.Exec(TargetFor(m), "rd /s /q \"" + remoteTmp + "\"", 60000);
+            if (stopped) return "已取消";
             return "";
         }
 
@@ -528,7 +595,7 @@ namespace UwfTeacher
         {
             if (_busySrc) return;
             string dir = (folder ?? "").Trim();
-            if (dir.Length == 0) { Wui.Message(_owner, "提示", "请先在「存到目录」填写驱动根目录。"); return; }
+            if (dir.Length == 0) { Wui.Message(_owner, "提示", "请先在「存放目录」填写驱动根目录。"); return; }
             if (!Directory.Exists(dir)) { Wui.Message(_owner, "提示", "文件夹不存在：" + dir); return; }
 
             _busySrc = true;
