@@ -26,6 +26,7 @@ namespace UwfTeacher
         private WinButton _acctBtn;
         private int _invSortCol = -1;   // 当前排序列（-1 = 未排序）
         private bool _invSortAsc = true;
+        private bool _invHeadDragged;   // 表头这次按下发生了拖列宽：松手时不触发排序
         private static readonly string[] InvSortNames = { "名称", "地址", "分组", "备注" };
 
         // ------------------------------------------------------------------ page
@@ -45,6 +46,7 @@ namespace UwfTeacher
 
             StackPanel bar1 = Wui.HStack();
             _invCount = Wui.Text("已配置 0 台", Wui.SizeH2, true, Wui.KText);
+            _invCount.Width = 116;   // 固定宽度（按 4 位数预留）：台数变化时右侧按钮不再左右挪
             _invCount.VerticalAlignment = VerticalAlignment.Center;
             _invCount.Margin = new Thickness(0, 0, Wui.Space.Xl, 0);
             bar1.Children.Add(_invCount);
@@ -225,18 +227,19 @@ namespace UwfTeacher
                 {
                     if (!_invList.SelectedItems.Contains(item)) _invList.SelectedItems.Add(item);
                 });
-            // 表头交互：双击表头按该列排序（再双击换方向）；按住表头中部左右拖 = 调列宽
+            // 表头交互：单击表头按该列排序（再点换方向）；按住表头中部左右拖 = 调列宽（拖过的那次点击不排序）。
+            // 表头模板里盖着一层 Thumb 把手，按下捕获鼠标、松开时把 MouseUp 标记为已处理，
+            // 所以必须用「冒泡 MouseUp + handledEventsToo」才能稳定收到；Preview 在部分情况下收不到
             _invList.AddHandler(Thumb.DragStartedEvent, new DragStartedEventHandler(InvHeadDragStart));
             _invList.AddHandler(Thumb.DragDeltaEvent, new DragDeltaEventHandler(InvHeadDragDelta));
-            _invList.PreviewMouseLeftButtonDown += delegate(object s, MouseButtonEventArgs e)
+            _invList.AddHandler(MouseLeftButtonUpEvent, new MouseButtonEventHandler(delegate(object s, MouseButtonEventArgs e)
             {
-                if (e.ClickCount != 2) return;
                 GridViewColumnHeader hd = InvHeadOf(e.OriginalSource);
                 if (hd == null || hd.Column == null) return;
-                e.Handled = true;   // 第二击不传给拖拽把手，免得误触发拖动
+                if (_invHeadDragged) { _invHeadDragged = false; return; }   // 这下是拖列宽，不是点排序
                 int col = _invView.Columns.IndexOf(hd.Column);
                 if (col >= 0) SortInventory(col);
-            };
+            }), true);
             // 右键菜单：选中有编辑/体检/复制/删除；空白处给添加入口
             _invList.ContextMenuOpening += delegate(object s, ContextMenuEventArgs e)
             {
@@ -349,12 +352,13 @@ namespace UwfTeacher
             return d as GridViewColumnHeader;
         }
 
-        /// <summary>拖动开始：记下列宽起点（拖动量是累计值，起点算错宽度会漂）。</summary>
+        /// <summary>拖动开始：记下列宽起点（拖动量是累计值，起点算错宽度会漂），并标记这次是拖拽、松手时不排序。</summary>
         private void InvHeadDragStart(object s, DragStartedEventArgs e)
         {
             GridViewColumnHeader head = InvHeadOf(e.OriginalSource);
             if (head == null || head.Column == null) return;
             ((Thumb)e.OriginalSource).Tag = head.ActualWidth;
+            _invHeadDragged = true;
         }
 
         /// <summary>按住表头任意位置横向拖 = 调列宽，最小 36px。</summary>
@@ -368,7 +372,7 @@ namespace UwfTeacher
             head.Column.Width = w;
         }
 
-        /// <summary>双击表头排序：按列值重排清单，键相同保持原相对顺序；同列再双击换方向。</summary>
+        /// <summary>单击表头排序：按列值重排清单，键相同保持原相对顺序；同列再点换方向。</summary>
         private void SortInventory(int col)
         {
             if (_fleet.Count == 0) { _invSortCol = col; _invSortAsc = true; MarkInvSortHeader(); return; }
@@ -382,7 +386,9 @@ namespace UwfTeacher
             for (int i = 0; i < idx.Length; i++) idx[i] = i;
             Array.Sort<int>(idx, delegate(int a, int b)
             {
-                int c = string.Compare(keys[a], keys[b], StringComparison.CurrentCultureIgnoreCase);
+                int c;
+                if (col == 1) c = CompareAddr(arr[a].Name, arr[b].Name);   // 地址列：按 IP 各段数值排（最后一段不再当字符串）
+                else c = string.Compare(keys[a], keys[b], StringComparison.CurrentCultureIgnoreCase);
                 if (c != 0) return _invSortAsc ? c : -c;
                 return a - b;   // 键相同保持原顺序，分组一样的机器不乱跳
             });
@@ -391,6 +397,33 @@ namespace UwfTeacher
             for (int i = 0; i < idx.Length; i++) _fleet.Add(arr[idx[i]]);
             AfterFleetChanged();    // 保存新顺序并刷新清单 / 机房总览
             MarkInvSortHeader();
+        }
+
+        /// <summary>地址排序：IP 按各段数值比较（192.168.1.2 排在 192.168.1.10 前面），不是 IP 的串退回字典序。</summary>
+        private static int CompareAddr(string x, string y)
+        {
+            int[] a = ParseOctets(x), b = ParseOctets(y);
+            if (a == null || b == null) return string.Compare(x, y, StringComparison.CurrentCultureIgnoreCase);
+            for (int i = 0; i < 4; i++)
+            {
+                if (a[i] != b[i]) return a[i] - b[i];
+            }
+            return 0;
+        }
+
+        /// <summary>解析点分地址的 4 段数值；不是合法 IP（数值超界/段数不对）返回 null。</summary>
+        private static int[] ParseOctets(string s)
+        {
+            string[] parts = (s ?? "").Trim().Split('.');
+            if (parts.Length != 4) return null;
+            int[] v = new int[4];
+            for (int i = 0; i < 4; i++)
+            {
+                int n;
+                if (!int.TryParse(parts[i], out n) || n < 0 || n > 255) return null;
+                v[i] = n;
+            }
+            return v;
         }
 
         private static string InvSortKey(int col, Machine m)
@@ -657,58 +690,89 @@ namespace UwfTeacher
             StackPanel p = new StackPanel();
             p.Margin = new Thickness(Wui.Space.Xxl, Wui.Space.Sm, Wui.Space.Xxl, Wui.Space.Xxl);
 
+            // 第一行：IP 前缀 / 起始 / 结束
             Grid row1 = new Grid();
             row1.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             row1.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             row1.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             row1.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row1.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row1.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             TextBlock l1 = Wui.Text("IP 前缀", Wui.SizeCap, false, Wui.KTextMut);
+            l1.VerticalAlignment = VerticalAlignment.Center;
             Grid.SetColumn(l1, 0);
             row1.Children.Add(l1);
             TextBox prefix = Wui.Input("192.168.1.");
-            prefix.Width = 130;
+            prefix.Width = 120;
             prefix.Margin = new Thickness(Wui.Space.Sm, 0, Wui.Space.Lg, 0);
             Grid.SetColumn(prefix, 1);
             row1.Children.Add(prefix);
             TextBlock l2 = Wui.Text("起始", Wui.SizeCap, false, Wui.KTextMut);
+            l2.VerticalAlignment = VerticalAlignment.Center;
             Grid.SetColumn(l2, 2);
             row1.Children.Add(l2);
             TextBox from = Wui.Input("1");
-            from.Width = 60;
-            from.Margin = new Thickness(Wui.Space.Sm, 0, 0, 0);
+            from.Width = 56;
+            from.Margin = new Thickness(Wui.Space.Sm, 0, Wui.Space.Lg, 0);
             Grid.SetColumn(from, 3);
             row1.Children.Add(from);
+            TextBlock lEnd = Wui.Text("结束", Wui.SizeCap, false, Wui.KTextMut);
+            lEnd.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(lEnd, 4);
+            row1.Children.Add(lEnd);
+            TextBox to = Wui.Input("50");
+            to.Width = 56;
+            to.Margin = new Thickness(Wui.Space.Sm, 0, 0, 0);
+            Grid.SetColumn(to, 5);
+            row1.Children.Add(to);
             p.Children.Add(row1);
 
+            // 第二行：名字前缀 / 编号位数 / 编号格式
             Grid row2 = new Grid();
             row2.Margin = new Thickness(0, Wui.Space.Sm, 0, 0);
             row2.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             row2.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             row2.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             row2.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            TextBlock l3 = Wui.Text("结束", Wui.SizeCap, false, Wui.KTextMut);
-            Grid.SetColumn(l3, 0);
-            row2.Children.Add(l3);
-            TextBox to = Wui.Input("50");
-            to.Width = 60;
-            to.Margin = new Thickness(Wui.Space.Sm, 0, Wui.Space.Lg, 0);
-            Grid.SetColumn(to, 1);
-            row2.Children.Add(to);
-            TextBlock l4 = Wui.Text("编号位数（2 → 末段补零到 2 位）", Wui.SizeCap, false, Wui.KTextMut);
-            Grid.SetColumn(l4, 2);
-            row2.Children.Add(l4);
+            row2.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            TextBlock lName = Wui.Text("名字前缀", Wui.SizeCap, false, Wui.KTextMut);
+            lName.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(lName, 0);
+            row2.Children.Add(lName);
+            TextBox namePrefix = Wui.Input("PC-");
+            namePrefix.Width = 80;
+            namePrefix.Margin = new Thickness(Wui.Space.Sm, 0, Wui.Space.Lg, 0);
+            Grid.SetColumn(namePrefix, 1);
+            row2.Children.Add(namePrefix);
+            TextBlock lDig = Wui.Text("编号位数", Wui.SizeCap, false, Wui.KTextMut);
+            lDig.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(lDig, 2);
+            row2.Children.Add(lDig);
             TextBox digits = Wui.Input("2");
-            digits.Width = 56;
+            digits.Width = 50;
             digits.Margin = new Thickness(Wui.Space.Sm, 0, Wui.Space.Lg, 0);
             Grid.SetColumn(digits, 3);
             row2.Children.Add(digits);
+            TextBlock lFmt = Wui.Text("编号格式", Wui.SizeCap, false, Wui.KTextMut);
+            lFmt.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(lFmt, 4);
+            row2.Children.Add(lFmt);
+            Wui.Dropdown fmt = new Wui.Dropdown();
+            fmt.Items = new string[] { "按IP来", "顺序递增" };
+            fmt.SetIndex(0);
+            fmt.Margin = new Thickness(Wui.Space.Sm, 0, 0, 0);
+            Grid.SetColumn(fmt, 5);
+            row2.Children.Add(fmt);
             p.Children.Add(row2);
 
+            // 第三行：分组
             Grid row3 = new Grid();
             row3.Margin = new Thickness(0, Wui.Space.Sm, 0, 0);
             row3.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             row3.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             TextBlock l5 = Wui.Text("分组", Wui.SizeCap, false, Wui.KTextMut);
+            l5.VerticalAlignment = VerticalAlignment.Center;
             Grid.SetColumn(l5, 0);
             row3.Children.Add(l5);
             TextBox group = Wui.Input("机房1");
@@ -717,8 +781,11 @@ namespace UwfTeacher
             row3.Children.Add(group);
             p.Children.Add(row3);
 
+            TextBlock example = Wui.Text("", Wui.SizeCap, true, Wui.KText);
+            example.Margin = new Thickness(0, Wui.Space.Md, 0, 0);
+            p.Children.Add(example);
             TextBlock preview = Wui.Text("", Wui.SizeTiny, false, Wui.KTextMut);
-            preview.Margin = new Thickness(0, Wui.Space.Md, 0, Wui.Space.Lg);
+            preview.Margin = new Thickness(0, Wui.Space.Xs, 0, Wui.Space.Lg);
             p.Children.Add(preview);
 
             Action update = delegate
@@ -726,12 +793,21 @@ namespace UwfTeacher
                 int a = Math.Max(1, ParseNum(from, 1));
                 int b = Math.Max(1, ParseNum(to, 50));
                 int d = Math.Max(1, Math.Min(4, ParseNum(digits, 2)));
-                preview.Text = "将添加：" + prefix.Text + a.ToString("D" + d) + " … " + prefix.Text + b.ToString("D" + d);
+                bool byIp = fmt.SelectedIndex == 0;
+                int firstNum = byIp ? a : 1;                    // 按IP来：编号=IP 末段；顺序递增：从 1 开始
+                int lastNum = byIp ? b : Math.Max(1, b - a + 1);
+                string np = namePrefix.Text;
+                example.Text = "示例：" + np + firstNum.ToString("D" + d) + " --> " + prefix.Text + a;
+                preview.Text = "将添加 " + Math.Max(0, b - a + 1) + " 台：" +
+                    np + firstNum.ToString("D" + d) + " --> " + prefix.Text + a +
+                    " … " + np + lastNum.ToString("D" + d) + " --> " + prefix.Text + b;
             };
             prefix.TextChanged += delegate { update(); };
             from.TextChanged += delegate { update(); };
             to.TextChanged += delegate { update(); };
+            namePrefix.TextChanged += delegate { update(); };
             digits.TextChanged += delegate { update(); };
+            fmt.SelectionChanged += delegate { update(); };
             update();
 
             StackPanel btns = Wui.HStack();
@@ -754,21 +830,40 @@ namespace UwfTeacher
 
             int a2 = Math.Max(1, ParseNum(from, 1)), b2 = Math.Max(1, ParseNum(to, 50));
             int d2 = Math.Max(1, Math.Min(4, ParseNum(digits, 2)));
+            bool byIp2 = fmt.SelectedIndex == 0;
+            string np2 = namePrefix.Text;
             if (b2 < a2) { Wui.Message(this, "提示", "结束编号不能小于起始编号。"); return; }
             // 连接地址只收 IP：整段先校验，有一个不是合法 IP 就整批不加
             for (int i = a2; i <= b2; i++)
             {
-                string ip2 = prefix.Text + i.ToString("D" + d2);
+                string ip2 = prefix.Text + i;
                 if (!IsValidIp(ip2))
                 {
                     Wui.Message(this, "提示", "「" + ip2 + "」不是合法的 IP 地址。\r\n\r\nIP 前缀要写到第三段（例：192.168.1.），这里只生成 IP，主机名请用「搜索学生机」自动发现。");
                     return;
                 }
             }
-            StringBuilder sb = new StringBuilder();
-            for (int i = a2; i <= b2; i++) sb.AppendLine(prefix.Text + i.ToString("D" + d2));
-            int added = MergeNames(sb.ToString(), group.Text.Trim(), "");
-            Log.Info("按编号添加 " + added + " 台计算机。");
+            // 显示名 = 名字前缀 + 编号（按IP来：编号=IP 末段；顺序递增：从 1 开始）；IP 已在清单里的跳过
+            int added = 0, dup = 0;
+            for (int i = a2; i <= b2; i++)
+            {
+                string ip = prefix.Text + i;
+                if (_byName.ContainsKey(ip)) { dup++; continue; }
+                int num = byIp2 ? i : i - a2 + 1;
+                Machine m = new Machine();
+                m.Name = ip;
+                m.Alias = np2.Length > 0 ? np2 + num.ToString("D" + d2) : "";
+                m.Group = group.Text.Trim();
+                _fleet.Add(m);
+                _byName[ip] = m;
+                added++;
+            }
+            if (added == 0 && dup > 0)
+            {
+                Wui.Message(this, "提示", "这些 IP 都已经在清单里了，没有新增。");
+                return;
+            }
+            Log.Info("按编号添加 " + added + " 台计算机" + (dup > 0 ? "（" + dup + " 个 IP 已存在被跳过）" : "") + "。");
             AfterFleetChanged();
         }
 

@@ -273,10 +273,13 @@ namespace UwfTeacher
             danger.Setters.Add(Set(WinButton.ForegroundProperty, Brushes.White));
             danger.Setters.Add(Set(WinButton.BorderBrushProperty, Brushes.Transparent));
             danger.Triggers.Clear();
+            // 悬停/按下：背景透明、文字用主题正文色（浅色主题=黑色）——不再靠压暗红底表达
             danger.Triggers.Add(Trig(UIElement.IsMouseOverProperty, true,
-                Set(UIElement.OpacityProperty, 0.9)));
+                Set(WinButton.BackgroundProperty, Brushes.Transparent),
+                Set(WinButton.ForegroundProperty, new DynamicResourceExtension(KText))));
             danger.Triggers.Add(Trig(WinButton.IsPressedProperty, true,
-                Set(UIElement.OpacityProperty, 0.8)));
+                Set(WinButton.BackgroundProperty, Brushes.Transparent),
+                Set(WinButton.ForegroundProperty, new DynamicResourceExtension(KText))));
             danger.Triggers.Add(Trig(UIElement.IsEnabledProperty, false,
                 Set(UIElement.OpacityProperty, 0.45)));
             r["BtnDanger"] = danger;
@@ -543,13 +546,15 @@ namespace UwfTeacher
             line.SetValue(FrameworkElement.HeightProperty, 1.0);
             line.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Bottom);
             root.AppendChild(line);
-            // 全表头覆盖一个透明拖拽把手：按住表头任意位置（不只右缘）横向拖即可调列宽。
-            // 双击排序在外层 ListView 的 Preview 事件里拦下第二击（不传进把手），不会误触发拖拽。
+            // 列分界线上的窄拖拽把手（右缘 6px）：只有悬停在分界线上才出现左右调整光标、才能拖列宽；
+            // 表头其余区域就是普通单击 = 排序（外层 ListView 的冒泡 MouseUp 处理）。
             // 注意：Thumb 必须给显式模板——无模板的 Thumb 会用主题默认 chrome 盖住整条表头
             // （文字被遮挡消失、每列边界画出深色刻痕，离屏渲染复现确认）。
             FrameworkElementFactory grip = new FrameworkElementFactory(typeof(Thumb));
             grip.Name = "grip";
             grip.SetValue(Panel.BackgroundProperty, Brushes.Transparent);
+            grip.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Right);
+            grip.SetValue(FrameworkElement.WidthProperty, 6.0);
             grip.SetValue(FrameworkElement.CursorProperty, Cursors.SizeWE);
             FrameworkElementFactory gripBd = new FrameworkElementFactory(typeof(Border));
             gripBd.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(Thumb.BackgroundProperty));
