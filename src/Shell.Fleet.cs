@@ -857,6 +857,7 @@ namespace UwfTeacher
                 }
                 _fleetStatus.Text = "刷新完成：成功 " + ok + " 台，失败 " + bad + " 台。";
                 Log.Info("刷新完成：成功 " + ok + " 台，失败 " + bad + " 台。");
+                ShowDetailForSelected();   // 刷新后同步更新选中机器的详情，不再停留在旧缓存大小
                 busy.CloseFromOwner();
             };
             _runner.Start(targets);
@@ -1106,6 +1107,7 @@ namespace UwfTeacher
                 finishedBad = bad;
                 _fleetStatus.Text = title + "完成：成功 " + ok + " 台，失败 " + bad + " 台。";
                 Log.Info(title + "完成：成功 " + ok + " 台，失败 " + bad + " 台。");
+                ShowDetailForSelected();   // 批量操作完成后立刻刷新详情（含刚提交的待重启缓存值）
                 busy.CloseFromOwner();
             };
             _runner.Start(targets);
@@ -1260,19 +1262,20 @@ namespace UwfTeacher
             if (targets.Count == 0) { Wui.Message(this, "提示", "请先勾选计算机。"); return; }
             if (!FilterOffline(ref targets, "设置保护层")) return;
 
-            // 取第一台查到缓存状态的机器做参考值
+            // 取第一台查到缓存状态的机器做参考值：优先用“下次启动”的值（上次刚提交还没重启的），
+            // 否则重复打开对话框时又看到重启前的旧值，容易误以为上次没设置成功
             string refName = "";
             int curMax = -1, curWarn = -1, curCrit = -1, curType = -1;
             foreach (Machine m in targets)
             {
                 RemoteState st = m.State;
-                if (st != null && st.Ok && st.UwfPresent && st.Max > 0)
+                if (st != null && st.Ok && st.UwfPresent && (st.Max > 0 || st.NextMax > 0))
                 {
                     refName = m.Name;
-                    curMax = st.Max;
-                    curWarn = st.Warn;
-                    curCrit = st.Crit;
-                    curType = st.Type;
+                    curMax = st.NextMax > 0 ? st.NextMax : st.Max;
+                    curWarn = st.NextWarn >= 0 ? st.NextWarn : st.Warn;
+                    curCrit = st.NextCrit >= 0 ? st.NextCrit : st.Crit;
+                    curType = st.NextType >= 0 ? st.NextType : st.Type;
                     break;
                 }
             }
@@ -1313,10 +1316,12 @@ namespace UwfTeacher
                         m.StatusText = "已提交";
                         m.LastError = "";
                         m.LastAction = "排队关闭保护（重启后重跑本操作完成切换）";
+                        AddMachineHistory(m, "设置保护层 " + typeName + " " + size + " MB：保护中，已排队关闭保护；重启后需重跑本操作完成切换");
                         return;
                     }
                     m.StatusText = "跳过";
                     m.LastError = "保护中：切换缓存模式要先关闭保护并重启（可在对话框里勾选自动关闭）。";
+                    AddMachineHistory(m, "设置保护层跳过：" + m.LastError);
                     return;
                 }
 
@@ -1337,6 +1342,7 @@ namespace UwfTeacher
                 {
                     m.StatusText = "失败";
                     m.LastError = Wui.Short(string.Join("；", fails.ToArray()), 200);
+                    AddMachineHistory(m, "设置保护层失败：" + m.LastError);
                     return;
                 }
 
@@ -1349,6 +1355,7 @@ namespace UwfTeacher
                     m.StatusText = "已提交";
                     m.LastError = "回读失败，无法确认改动是否排队成功（刷新状态后核对）。";
                     m.LastAction = "保护层 " + size + " MB";
+                    AddMachineHistory(m, "设置保护层 " + typeName + " " + size + " MB：命令成功但回读失败，无法确认是否写入下次启动");
                     return;
                 }
                 StringBuilder mismatch = new StringBuilder();
@@ -1360,12 +1367,33 @@ namespace UwfTeacher
                 {
                     m.StatusText = "未生效";
                     m.LastError = "命令成功但下次启动仍是：" + mismatch.ToString().Trim() + "（重启后如仍不对，把说明列内容发出来排查）。";
+                    AddMachineHistory(m, "设置保护层未生效：" + m.LastError);
                     return;
+                }
+                // 回读确认的值直接记到状态里：详情/说明列立刻显示“下次启动”的新值，不用等重启后再刷新
+                if (st != null)
+                {
+                    st.NextMax = nMax;
+                    st.NextWarn = nWarn;
+                    st.NextCrit = nCrit;
+                    st.NextType = nType >= 0 ? nType : targetType;
                 }
                 m.StatusText = "已提交";
                 m.LastError = "";
                 m.LastAction = "保护层 " + size + " MB" + (needSwitch ? " · 切" + typeName : "");
+                AddMachineHistory(m, "设置保护层：" + typeName + " · 上限 " + nMax + " MB" +
+                    (nWarn >= 0 ? " · 警告 " + nWarn + " MB" : "") +
+                    (nCrit >= 0 ? " · 严重 " + nCrit + " MB" : "") +
+                    "（已回读确认写入下次启动，重启后生效）");
             });
+        }
+
+        /// <summary>记录一台机器的操作历史（运行期，最多保留 30 条），详情里可追溯多次操作各自的结果。</summary>
+        private static void AddMachineHistory(Machine m, string text)
+        {
+            if (m == null || string.IsNullOrEmpty(text)) return;
+            m.History.Insert(0, DateTime.Now.ToString("HH:mm:ss") + "  " + text);
+            while (m.History.Count > 30) m.History.RemoveAt(m.History.Count - 1);
         }
 
         /// <summary>命令里的密码要打码再进日志：操作日志会导进诊断包，明文密码不能留在里面。</summary>
@@ -1492,6 +1520,22 @@ namespace UwfTeacher
                               (st.Max > 0 ? " / 上限 " + st.Max + " MB" : "") +
                               (st.Free >= 0 ? "    · 剩余 " + st.Free + " MB" : "") +
                               "    · 类型 " + (st.Type == 0 ? "内存 RAM" : (st.Type == 1 ? "磁盘 DISK" : "未知")));
+                // 刚提交、还没重启：把“下次启动”的值单独列出来，避免详情只显示旧值让人以为没设置成功
+                bool hasNext = st.NextMax > 0 || st.NextWarn >= 0 || st.NextCrit >= 0 || st.NextType >= 0;
+                bool nextDiff = (st.NextMax > 0 && st.NextMax != st.Max) ||
+                                (st.NextWarn >= 0 && st.NextWarn != st.Warn) ||
+                                (st.NextCrit >= 0 && st.NextCrit != st.Crit) ||
+                                (st.NextType >= 0 && st.NextType != st.Type);
+                if (hasNext && nextDiff)
+                {
+                    StringBuilder nb = new StringBuilder("下次启动：");
+                    if (st.NextMax > 0) nb.Append("上限 " + st.NextMax + " MB    ");
+                    if (st.NextWarn >= 0) nb.Append("警告 " + st.NextWarn + " MB    ");
+                    if (st.NextCrit >= 0) nb.Append("严重 " + st.NextCrit + " MB    ");
+                    if (st.NextType >= 0) nb.Append("类型 " + (st.NextType == 0 ? "内存 RAM" : "磁盘 DISK") + "    ");
+                    nb.Append("（重启后生效）");
+                    sb.AppendLine(nb.ToString());
+                }
             }
             else
             {
@@ -1499,6 +1543,14 @@ namespace UwfTeacher
             }
             if (m.LastAction.Length > 0) sb.AppendLine("上次操作：" + m.LastAction);
             if (m.LastError.Length > 0) sb.AppendLine("上次错误：" + Wui.Short(m.LastError, 300));
+            if (m.History.Count > 0)
+            {
+                sb.AppendLine();
+                sb.AppendLine("最近操作记录：");
+                int shown = Math.Min(8, m.History.Count);
+                for (int i = 0; i < shown; i++) sb.AppendLine("  " + m.History[i]);
+                if (m.History.Count > shown) sb.AppendLine("  … 共 " + m.History.Count + " 条");
+            }
             _detail.Text = sb.ToString();
             _detailTitle.Text = m.DisplayName + " · " + FleetView.StatusText(m);
         }

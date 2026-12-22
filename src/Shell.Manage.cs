@@ -905,6 +905,42 @@ namespace UwfTeacher
             SettingsStore.Save(_settings);
         }
 
+        /// <summary>缓存设置提交成功后：若保护未开启则自动启用保护（系统盘没在保护列表时一并加入），然后询问是否重启。</summary>
+        private void EnableRestoreAndAskRestart(string doneText)
+        {
+            bool needEnable = !_state.FilterCurrent;
+            bool needProtect = !_state.HasProtectedVolume && !_state.HasProtectedVolumeNext;
+            if (needEnable || needProtect)
+            {
+                StringBuilder fails = new StringBuilder();
+                RunMasked(delegate
+                {
+                    if (needEnable) CheckResult(Uwf.EnableProtection(), fails);
+                    if (needProtect) CheckResult(Uwf.ProtectVolume(SystemVolumeLetter()), fails);
+                });
+                if (fails.Length > 0)
+                {
+                    Log.Error("缓存设置已提交，但自动启用保护失败：" + fails);
+                    ReloadState(false);
+                    Wui.Message(this, "部分失败", "缓存设置已提交，但自动打开还原没有成功：\r\n\r\n" + fails +
+                        "\r\n请到「本机状态」手动点「启用保护」。");
+                    return;
+                }
+                Log.Info("缓存设置已提交，" + (needEnable ? "已自动启用保护" : "") +
+                         (needEnable && needProtect ? "并把系统盘加入保护列表" : (needProtect ? "系统盘已加入保护列表" : "")) + "（重启后生效）。");
+                ReloadState(false);
+            }
+            string stateText = needEnable
+                ? "已自动打开还原（启用保护" + (needProtect ? "，并把系统盘加入保护列表" : "") + "），重启一次后生效。"
+                : (needProtect ? "系统盘已加入保护列表，重启一次后生效。" : "保护保持开启，重启一次后生效。");
+            if (Wui.Confirm(this, "完成", doneText + "\r\n\r\n" + stateText + "\r\n\r\n现在重启吗？"))
+            {
+                UwfResult r = Uwf.RestartNow();
+                if (!r.Ok)
+                    Wui.Message(this, "提示", "重启命令没有成功，请手动重启。\r\n\r\n" + r.All);
+            }
+        }
+
         /// <summary>应用：提交“当前生效类型”的那一套参数，另一套一起记住。</summary>
         private void ApplyOverlay()
         {
@@ -966,7 +1002,7 @@ namespace UwfTeacher
                     "uwfmgr.exe overlay set-size " + aSize);
                 return;
             }
-            Wui.Message(this, "完成", "已提交，重启一次后生效。\r\n\r\n生效类型：" + (activeType == 1 ? "磁盘（DISK）" : "内存（RAM）") +
+            EnableRestoreAndAskRestart("已提交缓存设置。\r\n\r\n生效类型：" + (activeType == 1 ? "磁盘（DISK）" : "内存（RAM）") +
                 "，上限 " + aSize + " MB。");
         }
 
@@ -1017,7 +1053,7 @@ namespace UwfTeacher
             if (!Confirm("切换生效类型",
                 "将生效类型切换为：" + tName + "\r\n" +
                 "上限：" + tSize + " MB\r\n警告阈值：" + tWarn + " MB\r\n严重阈值：" + tCrit + " MB\r\n\r\n" +
-                "重启后生效。切换完成后记得回『本机状态』重新『启用保护』。确定继续？")) return;
+                "重启后生效，切换后会自动打开还原（启用保护）。确定继续？")) return;
 
             StringBuilder fails = new StringBuilder();
             RunMasked(delegate
@@ -1037,12 +1073,7 @@ namespace UwfTeacher
                     "\r\n提示：从内存缓存切换到磁盘缓存时，系统要求当前会话 UWF 已关闭——可以先“关闭保护”并重启，再回来切换。");
                 return;
             }
-            if (Wui.Confirm(this, "完成", "已提交切换，重启一次后生效。\r\n\r\n现在重启吗？"))
-            {
-                UwfResult r = Uwf.RestartNow();
-                if (!r.Ok)
-                    Wui.Message(this, "提示", "重启命令没有成功，请手动重启。\r\n\r\n" + r.All);
-            }
+            EnableRestoreAndAskRestart("已提交切换。\r\n\r\n生效类型：" + tName + "，上限 " + tSize + " MB。");
         }
 
         /// <summary>

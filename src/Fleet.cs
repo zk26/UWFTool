@@ -27,6 +27,7 @@ namespace UwfTeacher
         public string StatusText = "未查询";
         public string LastAction = "";
         public string LastError = "";
+        public List<string> History = new List<string>();   // 最近操作记录（运行期，不保存；多次操作可追溯）
         public DateTime LastSeen = DateTime.MinValue;
         public bool Busy;
 
@@ -148,6 +149,9 @@ namespace UwfTeacher
             }
             if (st.StateFix != null && st.StateFix.Length > 0)
                 body = (body.Length > 0 ? body + "  " : "") + st.StateFix;
+            // 刚提交了缓存设置还没重启：把下次启动的上限直接标在说明里，避免看起来“没设置成功”
+            if (st.NextMax > 0 && st.NextMax != st.Max)
+                body = (body.Length > 0 ? body + "  " : "") + "下次启动缓存上限 " + st.NextMax + " MB（重启后生效）";
             return body;
         }
 

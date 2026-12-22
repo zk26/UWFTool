@@ -49,6 +49,9 @@ namespace UwfTeacher
 
         public int Used = -1, Free = -1, Max = -1, Warn = -1, Crit = -1, Type = -1;
 
+        /// <summary>下次启动（重启后生效）的覆盖层配置；-1 = 未读到。用于详情里显示“待重启生效”的值。</summary>
+        public int NextMax = -1, NextWarn = -1, NextCrit = -1, NextType = -1;
+
         public List<VolumeState> Volumes = new List<VolumeState>();
 
         /// <summary>是否真的读到了卷列表：没读到就不能断言"没有卷受保护"。</summary>
@@ -738,19 +741,27 @@ namespace UwfTeacher
             }
             try
             {
-                bool gotCurrentSession = false;
+                bool gotNextSession = false;
                 EachMo(scope, "SELECT * FROM UWF_OverlayConfig", delegate(ManagementObject mo)
                 {
                     // UWF_OverlayConfig 有两个实例：当前会话 / 下次会话（重启后生效）。
-                    // 以当前会话为准——“生效类型”必须反映现在真正在用的缓存，
-                    // 而不是重启后才生效的排队值，否则切换类型的判断会建立在陈旧信息上。
-                    // （WMI 不保证实例枚举顺序：先遇到下次会话实例也要被当前会话覆盖。）
+                    // 当前会话放 Max/Type（界面判定“生效类型”用）；下次会话放 NextMax/NextType，
+                    // 这样刚提交、还没重启时详情也能显示“下次启动：上限 xxx（待重启生效）”。
+                    // （WMI 不保证实例枚举顺序：当前会话始终覆盖；下次会话只取第一个。）
                     bool cur = Bool(mo, "CurrentSession");
-                    if (gotCurrentSession && !cur) return;
-                    if (cur) gotCurrentSession = true;
-                    st.Max = (int)Num(mo, "MaximumSize");
-                    object ty = Val(mo, "Type");
-                    if (ty != null) st.Type = Convert.ToInt32(ty);
+                    if (cur)
+                    {
+                        st.Max = (int)Num(mo, "MaximumSize");
+                        object ty = Val(mo, "Type");
+                        if (ty != null) st.Type = Convert.ToInt32(ty);
+                    }
+                    else if (!gotNextSession)
+                    {
+                        gotNextSession = true;
+                        st.NextMax = (int)Num(mo, "MaximumSize");
+                        object ty = Val(mo, "Type");
+                        if (ty != null) st.NextType = Convert.ToInt32(ty);
+                    }
                 });
             }
             catch
@@ -821,6 +832,13 @@ namespace UwfTeacher
                     if (p.Length >= 4 && int.TryParse(p[3], out a)) st.Type = a;
                     if (p.Length >= 5 && int.TryParse(p[4], out a)) st.Warn = a;
                     if (p.Length >= 6 && int.TryParse(p[5], out a)) st.Crit = a;
+                }
+                else if (line.StartsWith("OVLN="))
+                {
+                    string[] p = line.Substring(5).Split('|');
+                    int a;
+                    if (p.Length >= 1 && int.TryParse(p[0], out a)) st.NextMax = a;
+                    if (p.Length >= 2 && int.TryParse(p[1], out a)) st.NextType = a;
                 }
                 else if (line.StartsWith("VOL="))
                 {
@@ -1041,6 +1059,8 @@ namespace UwfTeacher
             // 否则 $oc.MaximumSize / $oc.Type 会变成数组拼接（如 "4096 8192"），解析失败，上限和类型恒为未知
             ps.AppendLine("$oc=Get-CimInstance -Namespace $ns -Class UWF_OverlayConfig | Where-Object { $_.CurrentSession } | Select-Object -First 1");
             ps.AppendLine("'OVL=' + $o.OverlayConsumption + '|' + $o.AvailableSpace + '|' + $oc.MaximumSize + '|' + $oc.Type + '|' + $o.WarningOverlayThreshold + '|' + $o.CriticalOverlayThreshold");
+            ps.AppendLine("$ocn=Get-CimInstance -Namespace $ns -Class UWF_OverlayConfig | Where-Object { -not $_.CurrentSession } | Select-Object -First 1");
+            ps.AppendLine("'OVLN=' + $ocn.MaximumSize + '|' + $ocn.Type");
             ps.AppendLine("Get-CimInstance -Namespace $ns -Class UWF_Volume | ForEach-Object { 'VOL=' + $_.DriveLetter + '|' + $_.VolumeName + '|' + [int]$_.CurrentSession + '|' + [int]$_.Protected }");
             ps.AppendLine("'OK=1'");
             ps.AppendLine("} catch { 'ERR=' + $_.Exception.GetType().Name }");
