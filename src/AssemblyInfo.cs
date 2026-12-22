@@ -7,5 +7,5 @@ using System.Runtime.InteropServices;
 [assembly: AssemblyCompany("小可")]
 [assembly: AssemblyCopyright("© 小可  www.ikee002.top")]
 [assembly: ComVisible(false)]
-[assembly: AssemblyVersion("5.2.14.0")]
-[assembly: AssemblyFileVersion("5.2.14.0")]
+[assembly: AssemblyVersion("5.2.15.0")]
+[assembly: AssemblyFileVersion("5.2.15.0")]

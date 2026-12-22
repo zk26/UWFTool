@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Text;
 using System.Text.RegularExpressions;
+using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -108,7 +109,7 @@ namespace UwfTeacher
         public bool IsRunning { get { return _autoPhase >= 0 || (_runner != null && _runner.Running); } }
 
         private static readonly Regex HwIdRegex = new Regex(
-            @"(?i)\b(PCI|USB|ACPI|HDAUDIO|SCSI|IDE|ROOT|SW|DISPLAY|MONITOR|SERENUM)\\[A-Za-z0-9_.&%-]+(\\[A-Za-z0-9_.&%-]+)*",
+            @"(?i)(\b(PCI|USB|ACPI|HDAUDIO|SCSI|IDE|ROOT|SW|DISPLAY|MONITOR|SERENUM)\\|\*)[A-Za-z0-9_.&%-]+(\\[A-Za-z0-9_.&%-]+)*",
             RegexOptions.Compiled);
 
         public WDriverWizard(Window owner, AppSettings settings, Func<Machine, RemoteTarget> targetFactory, Func<bool> alive)
@@ -1299,12 +1300,23 @@ namespace UwfTeacher
             List<ProbDev> unmatched = new List<ProbDev>();
             foreach (ProbDev d in devs)
             {
+                // 兼容 ID 匹配：驱动 INF 里常见 *PNP0303 这种带星号的兼容 ID，
+                // 对应设备 ACPI\PNP0303\…（去掉总线前缀和实例号后的中间段），
+                // 标准键盘 / 鼠标 / 电池这类设备就靠它匹配上
+                string devMid = d.DeviceId;
+                int c1 = devMid.IndexOf('\\');
+                if (c1 >= 0)
+                {
+                    int c2 = devMid.IndexOf('\\', c1 + 1);
+                    devMid = c2 > c1 ? devMid.Substring(c1 + 1, c2 - c1 - 1) : devMid.Substring(c1 + 1);
+                }
                 bool hit = false;
                 foreach (DriverPkg p in pkgs)
                 {
                     foreach (string id in p.Ids)
                     {
-                        if (d.DeviceId.StartsWith(id, StringComparison.OrdinalIgnoreCase))
+                        if (d.DeviceId.StartsWith(id, StringComparison.OrdinalIgnoreCase) ||
+                            (id.Length > 1 && id[0] == '*' && devMid.Equals(id.Substring(1), StringComparison.OrdinalIgnoreCase)))
                         {
                             if (!matched.Contains(p)) matched.Add(p);
                             hit = true;
@@ -1320,29 +1332,93 @@ namespace UwfTeacher
                 return "有 " + devs.Count + " 台设备缺驱动，但索引表里没有匹配的驱动包（如 " +
                        Wui.Short(unmatched[0].Name.Length > 0 ? unmatched[0].Name : unmatched[0].DeviceId, 60) + "）";
             }
-            PostLog("  · " + m.Name + "：匹配到 " + matched.Count + " 个驱动包，开始分发安装…");
+            PostLog("  · " + m.Name + "：匹配到 " + matched.Count + " 个驱动包，开始分发安装…" +
+                    (unmatched.Count > 0 ? "（另有 " + unmatched.Count + " 台设备没匹配到驱动包：" +
+                     Wui.Short(DevNames(unmatched, 3), 80) + "）" : ""));
 
-            // 3. 分发驱动包并逐个 inf 安装
+            // 3. 分发驱动包并逐个 inf 安装：单个失败先重试（目标机刚重启时 RPC/WMI 可能还没就绪），
+            //    仍失败就记下来继续装剩下的，不中断整台
+            StringBuilder fails = new StringBuilder();
             foreach (DriverPkg p in matched)
             {
                 string err;
-                string remoteDir = Remote.PushDirectory(t, p.Dir, @"C:\Windows\Temp\UWFTeacher\drv", out err);
-                if (remoteDir == null) return "分发驱动包 " + p.Name + " 失败：" + err;
+                string remoteDir = PushWithRetry(t, p.Dir, out err);
+                if (remoteDir == null) { fails.AppendLine("分发 " + p.Name + " 失败：" + err); continue; }
                 foreach (string inf in p.Infs)
                 {
-                    UwfResult r = Remote.Exec(t, "pnputil.exe /add-driver \"" + remoteDir + "\\" + inf + "\" /install", 300000);
-                    if (!r.Ok) return "安装 " + p.Name + "\\" + inf + " 失败：" + Wui.Short(r.All, 120);
+                    UwfResult r = ExecWithRetry(t, "pnputil.exe /add-driver \"" + remoteDir + "\\" + inf + "\" /install", 300000);
+                    if (!r.Ok)
+                    {
+                        fails.AppendLine(p.Name + "\\" + inf + "：" + Wui.Short(r.All, 100));
+                        PostLog("    × 安装 " + p.Name + "\\" + inf + " 失败：" + Wui.Short(r.All, 120));
+                    }
                 }
             }
+            bool installFailed = fails.Length > 0;
 
-            // 4. 复查：还有缺驱动设备说明驱动没覆盖住，如实报失败
+            // 4. 复查：还缺驱动的设备如实列出。没有安装失败时不判失败——
+            //    常见残留（如标准 PS/2 键盘）用的是系统内置驱动，pnputil 收集时根本不会导出，
+            //    靠索引表装不上；这种残留不该中断自动流程，重启后系统自己认。
             List<ProbDev> rest = ProbeDevices(t);
             if (rest != null && rest.Count > 0)
             {
-                return "驱动已安装，但仍有 " + rest.Count + " 台设备缺驱动（驱动可能不适用，如 " +
-                       Wui.Short(rest[0].Name.Length > 0 ? rest[0].Name : rest[0].DeviceId, 60) + "）";
+                string note = "仍有 " + rest.Count + " 台设备缺驱动：" + DevNames(rest, 3) +
+                              "。系统内置驱动的设备收集不到（pnputil 不导出内置驱动，如标准 PS/2 键盘），" +
+                              "部分设备要重启后才认到。";
+                if (installFailed)
+                    return "安装失败：" + Wui.Short(fails.ToString(), 160) + "；另外" + note;
+                m.LastAction = "驱动已安装（" + note + "）";
+                PostLog("  · " + m.Name + "：" + note);
+                return "";
             }
+            if (installFailed) return "安装失败：" + Wui.Short(fails.ToString(), 200);
             return "";
+        }
+
+        /// <summary>列出缺驱动设备的名字（最多 n 个，没有名字退回硬件 ID）。</summary>
+        private static string DevNames(List<ProbDev> list, int n)
+        {
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < list.Count && i < n; i++)
+            {
+                if (i > 0) sb.Append("、");
+                string nm = list[i].Name.Length > 0 ? list[i].Name : list[i].DeviceId;
+                sb.Append(Wui.Short(nm, 30));
+            }
+            if (list.Count > n) sb.Append(" 等 " + list.Count + " 台");
+            return sb.ToString();
+        }
+
+        /// <summary>远程执行：RPC 未就绪类错误（目标机刚重启 WMI 还没起来）自动重试，最多 3 次。</summary>
+        private UwfResult ExecWithRetry(RemoteTarget t, string cmd, int timeoutMs)
+        {
+            UwfResult r = null;
+            for (int i = 0; i < 3; i++)
+            {
+                r = Remote.Exec(t, cmd, timeoutMs);
+                if (r.Ok) return r;
+                string all = r.All ?? "";
+                bool transient = all.IndexOf("RPC 服务器不可用", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                 all.IndexOf("RPC 服务器已停止", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                 all.IndexOf("RPC server is unavailable", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                 all.IndexOf("无法连接目标机的 WMI", StringComparison.OrdinalIgnoreCase) >= 0;
+                if (!transient || i == 2) return r;
+                PostLog("    · 连接目标机失败（第 " + (i + 1) + " 次），等 " + (i == 0 ? 6 : 12) + " 秒重试…");
+                Thread.Sleep(i == 0 ? 6000 : 12000);
+            }
+            return r;
+        }
+
+        /// <summary>分发驱动包：失败自动重试一次（目标机刚重启共享服务可能还没就绪）。</summary>
+        private string PushWithRetry(RemoteTarget t, string srcDir, out string err)
+        {
+            string dir = Remote.PushDirectory(t, srcDir, @"C:\Windows\Temp\UWFTeacher\drv", out err);
+            if (dir == null)
+            {
+                Thread.Sleep(6000);
+                dir = Remote.PushDirectory(t, srcDir, @"C:\Windows\Temp\UWFTeacher\drv", out err);
+            }
+            return dir;
         }
 
         /// <summary>查询学生机上状态异常（缺驱动/启动失败）的设备；查不到返回 null。</summary>
