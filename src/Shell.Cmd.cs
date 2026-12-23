@@ -59,6 +59,7 @@ namespace UwfTeacher
         private Border _busyPill;
         private FleetRunner _runner;
         private int _runDone = -1, _runTotal;
+        private readonly List<WinButton> _quickButtons = new List<WinButton>();
 
         public bool IsRunning { get { return _runner != null && _runner.Running; } }
 
@@ -204,6 +205,9 @@ namespace UwfTeacher
             _runButton.Click += delegate { OnRunClick(); };
             cBody.Children.Add(optRow);
             body.Children.Add(cCard);
+
+            // ---------------- 快捷操作卡：常用动作一键下发（打开网页/弹窗提醒/程序/锁屏/重启资源管理器）
+            BuildQuickCard(body);
 
             // ---------------- 进度状态行：单独暴露给页面，放到页标题下方的醒目横幅里（页面负责挂载）
             StatusRow = new Grid();
@@ -367,6 +371,7 @@ namespace UwfTeacher
         private void SetButtons(bool enabled)
         {
             _runButton.IsEnabled = enabled;
+            foreach (WinButton b in _quickButtons) b.IsEnabled = enabled;
             if (_inputCard1 != null) _inputCard1.IsEnabled = enabled;
         }
 
@@ -390,6 +395,311 @@ namespace UwfTeacher
             bool hasCount = _runDone >= 0 && _runTotal > 0;
             if (_busyPill != null)
                 Wui.PillSet(_busyPill, hasCount ? "执行中 " + _runDone + " / " + _runTotal : "执行中…", Wui.KAmber, Wui.KAmberSoft);
+        }
+
+        // ==================================================================== 快捷操作
+        // 常用动作一键下发：复用上方勾选的学生机，执行结果回显在下方日志。
+        // 都需要窗口出现在学生机桌面，统一走「以登录用户运行」（计划任务 Interactive 令牌）。
+
+        private void BuildQuickCard(StackPanel body)
+        {
+            StackPanel qBody;
+            Border qCard = Wui.Card("快捷操作", out qBody, null);
+            TextBlock tip = Wui.Text("对上方勾选的学生机一键执行，结果回显在下方日志。", Wui.SizeCap, false, Wui.KTextMut);
+            qBody.Children.Add(tip);
+            StackPanel row = Wui.HStack();
+            row.Margin = new Thickness(0, Wui.Space.Md, 0, 0);
+            AddQuick(row, "打开网页", delegate { QuickOpenWeb(); });
+            AddQuick(row, "弹窗提醒", delegate { QuickMsg(); });
+            AddQuick(row, "打开程序", delegate { QuickProgram(); });
+            AddQuick(row, "锁屏", delegate { QuickLock(); });
+            AddQuick(row, "重启资源管理器", delegate { QuickExplorer(); });
+            qBody.Children.Add(row);
+            body.Children.Add(qCard);
+        }
+
+        private void AddQuick(StackPanel row, string text, Action run)
+        {
+            WinButton b = Wui.Button(text);
+            b.Padding = new Thickness(14, 6, 14, 7);
+            if (row.Children.Count > 0) b.Margin = new Thickness(Wui.Space.Sm, 0, 0, 0);
+            b.Click += delegate { run(); };
+            _quickButtons.Add(b);
+            row.Children.Add(b);
+        }
+
+        /// <summary>快捷操作通用流程：确认 → 逐台执行 work → 日志逐台回显成功/失败原因。</summary>
+        private void RunQuickFlow(string label, Func<int, string> confirmText, Func<Machine, UwfResult> work)
+        {
+            if (_runner != null && _runner.Running) return;
+            List<Machine> t = Checked();
+            if (t.Count == 0) { Wui.Message(_owner, "提示", "请先勾选计算机。"); return; }
+            if (confirmText != null && !Wui.Confirm(_owner, label, confirmText(t.Count))) return;
+
+            SetButtons(false);
+            Wui.PillSet(_busyPill, "执行中…", Wui.KAmber, Wui.KAmberSoft);
+            SetProgressActivity("正在" + label + "：" + t.Count + " 台");
+            LogLine(label + "（" + t.Count + " 台）");
+
+            Dictionary<Machine, UwfResult> results = new Dictionary<Machine, UwfResult>();
+            int ok = 0, bad = 0;
+            _runner = new FleetRunner(_alive);
+            _runner.Parallelism = Math.Max(1, _settings.Parallel);
+            _runner.Started = delegate(Machine m)
+            {
+                UpdateBusy(-1, -1, label + "：" + m.Name + "…（共 " + t.Count + " 台）");
+            };
+            _runner.Work = delegate(Machine m)
+            {
+                UwfResult r = work(m);
+                results[m] = r;
+                m.Busy = false;
+                m.LastAction = label;
+                m.LastError = r.Ok ? "" : Wui.Short(r.All, 200);
+                m.State = null;
+            };
+            _runner.Completed = delegate(Machine m)
+            {
+                UwfResult r;
+                if (!results.TryGetValue(m, out r)) return;
+                string extra = (r.StdOut ?? "").Trim();
+                if (r.Ok)
+                {
+                    ok++;
+                    LogLine("  √ " + m.Name + (extra.Length > 0 ? "（" + Wui.Short(extra, 160) + "）" : ""));
+                }
+                else
+                {
+                    bad++;
+                    LogLine("  × " + m.Name + "：" + Wui.Short(r.All, 200));
+                }
+            };
+            _runner.Progress = delegate(int doneCount, int total) { UpdateBusy(doneCount, total, null); };
+            _runner.Finished = delegate
+            {
+                SetButtons(true);
+                Wui.PillSet(_busyPill, "空闲", Wui.KTextMut, Wui.KCardSub);
+                SetProgressActivity(label + "结束：成功 " + ok + " 台，失败 " + bad + " 台");
+                LogLine(label + "结束：成功 " + ok + " 台，失败 " + bad + " 台。");
+            };
+            _runner.Start(t);
+        }
+
+        /// <summary>单机交互执行：计划任务以登录用户身份跑 batch（窗口出现在学生机桌面），等待退出码。</summary>
+        private UwfResult RunInteractive(Machine m, string batch, int timeoutSec)
+        {
+            RemoteTarget tg = TargetFor(m);
+            string reportId, perr;
+            uint outerPid;
+            if (!Remote.StartInstallInteractive(tg, batch, null, out reportId, out outerPid, out perr))
+            {
+                UwfResult er = new UwfResult();
+                er.ExitCode = -1;
+                er.StdErr = perr;
+                return er;
+            }
+            return Remote.WaitInstall(tg, reportId, outerPid, timeoutSec * 1000, null, _alive);
+        }
+
+        // ---------------- 打开网页：先探测浏览器和登录用户，没装所选浏览器就改用系统默认浏览器打开
+        private void QuickOpenWeb()
+        {
+            Window w = new Window();
+            Grid body;
+            Wui.Frame(w, "打开网页", out body, 460, 0, false);
+            w.SizeToContent = SizeToContent.Height;
+            Wui.Center(w, _owner);
+
+            string url = null;
+            bool useChrome = false;
+            StackPanel p = new StackPanel();
+            p.Margin = new Thickness(Wui.Space.Xxl, Wui.Space.Sm, Wui.Space.Xxl, Wui.Space.Xxl);
+            p.Children.Add(Wui.Text("没装所选浏览器的机器会改用系统默认浏览器打开。", Wui.SizeCap, false, Wui.KTextMut));
+            TextBox input = Wui.Input("http://");
+            input.Margin = new Thickness(0, Wui.Space.Md, 0, 0);
+            p.Children.Add(input);
+            StackPanel br = Wui.HStack();
+            br.Margin = new Thickness(0, Wui.Space.Md, 0, 0);
+            TextBlock bl = Wui.Text("浏览器", Wui.SizeBody, false, Wui.KText);
+            bl.VerticalAlignment = VerticalAlignment.Center;
+            bl.Margin = new Thickness(0, 0, Wui.Space.Sm, 0);
+            br.Children.Add(bl);
+            System.Windows.Controls.RadioButton edge = Wui.Radio("Edge");
+            edge.IsChecked = true;
+            System.Windows.Controls.RadioButton chrome = Wui.Radio("Chrome");
+            chrome.Margin = new Thickness(Wui.Space.Md, 0, 0, 0);
+            br.Children.Add(edge);
+            br.Children.Add(chrome);
+            p.Children.Add(br);
+
+            Action confirm = delegate
+            {
+                string u = (input.Text ?? "").Trim();
+                if (u.Length == 0) return;
+                url = u;
+                useChrome = chrome.IsChecked == true;
+                w.Close();
+            };
+            StackPanel btns = Wui.HStack();
+            btns.HorizontalAlignment = HorizontalAlignment.Right;
+            btns.Margin = new Thickness(0, Wui.Space.Lg, 0, 0);
+            WinButton cancel = Wui.Button("取消");
+            cancel.Padding = new Thickness(16, 7, 16, 8);
+            cancel.Click += delegate { w.Close(); };
+            WinButton ok = Wui.PrimaryButton("打开");
+            ok.Padding = new Thickness(16, 7, 16, 8);
+            ok.Margin = new Thickness(Wui.Space.Sm, 0, 0, 0);
+            ok.Click += delegate { confirm(); };
+            btns.Children.Add(cancel);
+            btns.Children.Add(ok);
+            p.Children.Add(btns);
+            body.Children.Add(p);
+
+            input.Focus();
+            input.SelectAll();
+            w.KeyDown += delegate(object s, System.Windows.Input.KeyEventArgs e)
+            {
+                if (e.Key == System.Windows.Input.Key.Escape) w.Close();
+                if (e.Key == System.Windows.Input.Key.Enter) confirm();
+            };
+            w.ShowDialog();
+            if (url == null) return;
+
+            url = url.Replace("\"", "");
+            if (url.IndexOf("://", StringComparison.Ordinal) < 0) url = "http://" + url;
+            string target = url.Replace("%", "%%");   // 进批处理脚本，% 要翻倍才不被当成变量
+            string browserName = useChrome ? "Chrome" : "Edge";
+            bool wantChrome = useChrome;
+
+            RunQuickFlow("打开网页", null, delegate(Machine m)
+            {
+                // 1) 探测：登录用户 + 两款浏览器装没装（SYSTEM 身份，秒级）
+                UwfResult det = Remote.Exec(TargetFor(m), WebDetectCmd(), 30000);
+                if (!det.Ok)
+                {
+                    UwfResult f = new UwfResult();
+                    f.ExitCode = det.ExitCode;
+                    f.StdErr = "探测浏览器失败：" + Wui.Short(det.All, 200);
+                    return f;
+                }
+                string so = det.StdOut ?? "";
+                if (DetectVal(so, "USER=").Length == 0)
+                {
+                    UwfResult f = new UwfResult();
+                    f.ExitCode = -1;
+                    f.StdErr = "学生机当前没有登录的用户，网页窗口弹不出来。";
+                    return f;
+                }
+                bool hasEdge = DetectVal(so, "EDGE=") == "1";
+                bool hasChrome = DetectVal(so, "CHROME=") == "1";
+                bool fallback = (wantChrome && !hasChrome) || (!wantChrome && !hasEdge);
+
+                // 2) 打开：两段路径兜底，最后 else 用系统默认浏览器
+                string launch;
+                if (wantChrome)
+                    launch =
+                        "if exist \"%ProgramFiles%\\Google\\Chrome\\Application\\chrome.exe\" (start \"\" \"%ProgramFiles%\\Google\\Chrome\\Application\\chrome.exe\" \"" + target + "\")" +
+                        " else if exist \"%ProgramFiles(x86)%\\Google\\Chrome\\Application\\chrome.exe\" (start \"\" \"%ProgramFiles(x86)%\\Google\\Chrome\\Application\\chrome.exe\" \"" + target + "\")" +
+                        " else (start \"\" \"" + target + "\")";
+                else
+                    launch =
+                        "if exist \"%ProgramFiles(x86)%\\Microsoft\\Edge\\Application\\msedge.exe\" (start \"\" \"%ProgramFiles(x86)%\\Microsoft\\Edge\\Application\\msedge.exe\" \"" + target + "\")" +
+                        " else if exist \"%ProgramFiles%\\Microsoft\\Edge\\Application\\msedge.exe\" (start \"\" \"%ProgramFiles%\\Microsoft\\Edge\\Application\\msedge.exe\" \"" + target + "\")" +
+                        " else (start \"\" \"" + target + "\")";
+                UwfResult r = RunInteractive(m, launch, 60);
+                if (r.Ok && fallback) r.StdOut = "未找到 " + browserName + "，已改用系统默认浏览器打开。";
+                return r;
+            });
+        }
+
+        /// <summary>浏览器与登录用户探测命令（PowerShell 单行，输出 USER=/EDGE=/CHROME= 三行）。</summary>
+        private static string WebDetectCmd()
+        {
+            return
+                "powershell -NoProfile -Command " +
+                "\"$u=(Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue).UserName; " +
+                "Write-Output ('USER='+$u); " +
+                "$e=(Test-Path (${env:ProgramFiles(x86)}+'\\Microsoft\\Edge\\Application\\msedge.exe')) -or (Test-Path ($env:ProgramFiles+'\\Microsoft\\Edge\\Application\\msedge.exe')); " +
+                "Write-Output ('EDGE='+[int]$e); " +
+                "$c=(Test-Path ($env:ProgramFiles+'\\Google\\Chrome\\Application\\chrome.exe')) -or (Test-Path (${env:ProgramFiles(x86)}+'\\Google\\Chrome\\Application\\chrome.exe')); " +
+                "Write-Output ('CHROME='+[int]$c)\"";
+        }
+
+        private static string DetectVal(string output, string key)
+        {
+            if (output == null) return "";
+            foreach (string line in output.Replace("\r\n", "\n").Split('\n'))
+            {
+                string t = line.Trim();
+                if (t.StartsWith(key, StringComparison.OrdinalIgnoreCase)) return t.Substring(key.Length).Trim();
+            }
+            return "";
+        }
+
+        // ---------------- 弹窗提醒：msg.exe 在学生机桌面弹系统消息框
+        private void QuickMsg()
+        {
+            string text = Wui.Prompt(_owner, "弹窗提醒", "输入要在学生机桌面显示的提醒内容：", "");
+            if (text == null) return;
+            text = text.Trim();
+            if (text.Length == 0) return;
+            string t = BatchEsc(text);
+            RunQuickFlow("弹窗提醒", delegate(int n) { return "将在 " + n + " 台学生机桌面弹出提醒框，确认执行？"; },
+                delegate(Machine m) { return RunInteractive(m, "msg.exe * " + t, 60); });
+        }
+
+        /// <summary>批处理特殊字符转义：消息文本原样传给学生机，不吃掉 & | % 等符号。</summary>
+        private static string BatchEsc(string s)
+        {
+            s = s.Replace("%", "%%");
+            string specials = "&|<>()^\"!";
+            foreach (char c in specials) s = s.Replace(c.ToString(), "^" + c);
+            return s;
+        }
+
+        // ---------------- 打开程序：小菜单一键选记事本/计算器/画图
+        private void QuickProgram()
+        {
+            string[] names = { "记事本", "计算器", "画图" };
+            string[] cmds = { "start \"\" notepad", "start \"\" calc", "start \"\" mspaint" };
+            int pick = -1;
+            Window w = new Window();
+            Grid body;
+            Wui.Frame(w, "打开程序", out body, 360, 0, false);
+            w.SizeToContent = SizeToContent.Height;
+            Wui.Center(w, _owner);
+            StackPanel p = new StackPanel();
+            p.Margin = new Thickness(Wui.Space.Xxl, Wui.Space.Sm, Wui.Space.Xxl, Wui.Space.Xxl);
+            p.Children.Add(Wui.Text("在勾选的学生机桌面打开：", Wui.SizeBody, false, Wui.KText));
+            for (int i = 0; i < names.Length; i++)
+            {
+                int idx = i;
+                WinButton b = Wui.Button(names[i]);
+                b.Padding = new Thickness(0, 7, 0, 8);
+                b.HorizontalAlignment = HorizontalAlignment.Stretch;
+                if (i > 0) b.Margin = new Thickness(0, Wui.Space.Sm, 0, 0);
+                b.Click += delegate { pick = idx; w.Close(); };
+                p.Children.Add(b);
+            }
+            body.Children.Add(p);
+            w.ShowDialog();
+            if (pick < 0) return;
+            RunQuickFlow("打开" + names[pick], null,
+                delegate(Machine m) { return RunInteractive(m, cmds[pick], 60); });
+        }
+
+        // ---------------- 锁屏
+        private void QuickLock()
+        {
+            RunQuickFlow("锁屏", delegate(int n) { return "将在 " + n + " 台学生机上锁屏，确认执行？"; },
+                delegate(Machine m) { return RunInteractive(m, "rundll32.exe user32.dll,LockWorkStation", 60); });
+        }
+
+        // ---------------- 重启资源管理器：桌面卡死/任务栏消失时救急
+        private void QuickExplorer()
+        {
+            RunQuickFlow("重启资源管理器", delegate(int n) { return "将在 " + n + " 台学生机上重启资源管理器，桌面会闪一下，未保存的文件夹窗口会关闭。确认执行？"; },
+                delegate(Machine m) { return RunInteractive(m, "taskkill.exe /f /im explorer.exe & start explorer.exe", 60); });
         }
     }
 }
