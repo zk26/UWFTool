@@ -281,6 +281,17 @@ namespace UwfTeacher
         public int BgOpacity = 12;
         /// <summary>卡片不透明度 30–100（%）；100 = 不透明。有背景图时才能看出效果。</summary>
         public int CardOpacity = 100;
+        /// <summary>执行命令页快捷操作卡的自定义按钮（存 settings.xml，重启仍在）。</summary>
+        public List<CustomQuick> CustomQuicks = new List<CustomQuick>();
+    }
+
+    /// <summary>执行命令页的自定义快捷：名字 + 命令 + 执行方式 + 是否以登录用户运行。</summary>
+    public class CustomQuick
+    {
+        public string Name = "";
+        public string Command = "";
+        public bool PowerShell;
+        public bool Interactive;
     }
 
     public static class Paths
@@ -424,6 +435,19 @@ namespace UwfTeacher
                 s.BgImage = Node(root, "bgimage");
                 s.BgOpacity = ClampInt(ParseInt(Node(root, "bgopacity"), 12), 5, 40);
                 s.CardOpacity = ClampInt(ParseInt(Node(root, "cardopacity"), 100), 30, 100);
+                XmlNodeList qs = root.SelectNodes("quick");
+                if (qs != null)
+                {
+                    foreach (XmlNode qn in qs)
+                    {
+                        CustomQuick q = new CustomQuick();
+                        q.Name = Node(qn, "name");
+                        q.Command = Node(qn, "cmd");
+                        q.PowerShell = Node(qn, "ps") == "1";
+                        q.Interactive = Node(qn, "inter") == "1";
+                        if (q.Name.Length > 0 && q.Command.Length > 0) s.CustomQuicks.Add(q);
+                    }
+                }
                 string enc = Node(root, "password");
                 if (enc.Length > 0)
                 {
@@ -494,6 +518,16 @@ namespace UwfTeacher
                     w.WriteElementString("bgimage", s.BgImage ?? "");
                     w.WriteElementString("bgopacity", s.BgOpacity.ToString(CultureInfo.InvariantCulture));
                     w.WriteElementString("cardopacity", s.CardOpacity.ToString(CultureInfo.InvariantCulture));
+                    foreach (CustomQuick q in s.CustomQuicks)
+                    {
+                        // 命令可能含换行，走子元素而不是属性（XML 属性值会把换行规范化成空格）
+                        w.WriteStartElement("quick");
+                        w.WriteElementString("name", q.Name ?? "");
+                        w.WriteElementString("cmd", q.Command ?? "");
+                        w.WriteElementString("ps", q.PowerShell ? "1" : "0");
+                        w.WriteElementString("inter", q.Interactive ? "1" : "0");
+                        w.WriteEndElement();
+                    }
                     w.WriteEndElement();
                     w.WriteEndDocument();
                 }

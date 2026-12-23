@@ -150,6 +150,8 @@ namespace UwfTeacher
             {
                 // 建总览表格行：旧版在初始化时调用，迁移时漏了会导致列表永远空白
                 RebuildGrid();
+                // --page N：直接落到指定页（开发截图 / 快捷直达用）
+                if (Program.StartPage >= 0 && Program.StartPage < _pages.Length) SelectPage(Program.StartPage);
                 if (_settings.PasswordLost && !SuppressStartupRefresh)
                 {
                     Wui.Message(this, "连接账号",

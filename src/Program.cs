@@ -7,10 +7,18 @@ namespace UwfTeacher
 {
     internal static class Program
     {
+        /// <summary>--page N：启动后直接落到指定页（WShell.Loaded 里消费）。</summary>
+        internal static int StartPage = -1;
         [STAThread]
         private static int Main(string[] args)
         {
-            if (args.Length > 0 && args[0].StartsWith("--"))
+            // --page N：启动后直接落到指定页（隐藏参数，README 截图 / 快捷直达用）
+            if (args.Length >= 2 && args[0] == "--page")
+            {
+                int sp;
+                if (int.TryParse(args[1], out sp)) StartPage = sp;
+            }
+            if (args.Length > 0 && args[0].StartsWith("--") && args[0] != "--page")
             {
                 return Cli.Run(args);
             }

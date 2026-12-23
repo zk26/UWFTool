@@ -60,6 +60,9 @@ namespace UwfTeacher
         private FleetRunner _runner;
         private int _runDone = -1, _runTotal;
         private readonly List<WinButton> _quickButtons = new List<WinButton>();
+        private StackPanel _quickRows;
+        private WrapPanel _flow;
+        private WinButton _btnAddCustom;
 
         public bool IsRunning { get { return _runner != null && _runner.Running; } }
 
@@ -403,29 +406,227 @@ namespace UwfTeacher
 
         private void BuildQuickCard(StackPanel body)
         {
-            StackPanel qBody;
-            Border qCard = Wui.Card("快捷操作", out qBody, null);
-            TextBlock tip = Wui.Text("对上方勾选的学生机一键执行，结果回显在下方日志。", Wui.SizeCap, false, Wui.KTextMut);
-            qBody.Children.Add(tip);
-            StackPanel row = Wui.HStack();
-            row.Margin = new Thickness(0, Wui.Space.Md, 0, 0);
-            AddQuick(row, "打开网页", delegate { QuickOpenWeb(); });
-            AddQuick(row, "弹窗提醒", delegate { QuickMsg(); });
-            AddQuick(row, "打开程序", delegate { QuickProgram(); });
-            AddQuick(row, "锁屏", delegate { QuickLock(); });
-            AddQuick(row, "重启资源管理器", delegate { QuickExplorer(); });
-            qBody.Children.Add(row);
-            body.Children.Add(qCard);
+            // 手工拼卡片：标题行右侧放「＋ 自定义」入口（与目标机器卡全选/全不选同一位置语言）
+            Border card = new Border();
+            card.CornerRadius = new CornerRadius(Wui.Radius.Card);
+            card.BorderThickness = new Thickness(1);
+            card.SetResourceReference(Border.BackgroundProperty, Wui.KCard);
+            card.SetResourceReference(Border.BorderBrushProperty, Wui.KBorder);
+            card.Padding = new Thickness(Wui.Space.Xl, Wui.Space.Lg + 4, Wui.Space.Xl, Wui.Space.Lg + 4);
+
+            StackPanel root = new StackPanel();
+            Grid head = new Grid();
+            head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            head.Margin = new Thickness(0, 0, 0, Wui.Space.Md + 2);
+            TextBlock title = Wui.Text("快捷操作", Wui.SizeH2, true, Wui.KText);
+            title.VerticalAlignment = VerticalAlignment.Center;
+            head.Children.Add(title);
+            _btnAddCustom = Wui.Button("＋ 自定义");
+            _btnAddCustom.Padding = new Thickness(10, 4, 12, 5);
+            _btnAddCustom.Click += delegate { QuickCustomDialog(); };
+            _quickButtons.Add(_btnAddCustom);
+            Grid.SetColumn(_btnAddCustom, 1);
+            head.Children.Add(_btnAddCustom);
+            root.Children.Add(head);
+
+            StackPanel qBody = new StackPanel();
+            _quickRows = new StackPanel();
+            _quickRows.Margin = new Thickness(0, Wui.Space.Md, 0, 0);
+            qBody.Children.Add(_quickRows);
+            root.Children.Add(qBody);
+            card.Child = root;
+            body.Children.Add(card);
+            RefreshQuickRow();
         }
 
-        private void AddQuick(StackPanel row, string text, Action run)
+        /// <summary>重建快捷按钮区：紫色细边框的系统卡固定最前（不可改动），自定义按钮接在后面流动；
+        /// 排序走右键菜单（上移/下移/删除），按钮区最多约 6 行、超出滚动。</summary>
+        private void RefreshQuickRow()
+        {
+            if (_quickRows == null) return;
+            _quickRows.Children.Clear();
+            _quickButtons.Remove(_btnAddCustom);
+            _quickButtons.Clear();
+            _quickButtons.Add(_btnAddCustom);
+
+            // 系统按钮淡粉底、固定最前不可改动；自定义按钮默认白底，接在后面
+            _flow = new WrapPanel();
+            AddQuick(_flow, "打开网页", delegate { QuickOpenWeb(); });
+            AddQuick(_flow, "弹窗提醒", delegate { QuickMsg(); });
+            AddQuick(_flow, "打开程序", delegate { QuickProgram(); });
+            AddQuick(_flow, "锁屏", delegate { QuickLock(); });
+            AddQuick(_flow, "重启资源管理器", delegate { QuickExplorer(); });
+            foreach (CustomQuick q in _settings.CustomQuicks) AddCustomQuick(_flow, q);
+
+            // 最多约 6 行，放不下出滚动条
+            ScrollViewer sv = new ScrollViewer();
+            sv.MaxHeight = 248;
+            sv.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+            sv.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
+            sv.Content = _flow;
+            _quickRows.Children.Add(sv);
+        }
+
+        /// <summary>系统内置按钮：淡粉底与自定义白底区分，位置固定最前。</summary>
+        private void AddQuick(WrapPanel row, string text, Action run)
         {
             WinButton b = Wui.Button(text);
             b.Padding = new Thickness(14, 6, 14, 7);
-            if (row.Children.Count > 0) b.Margin = new Thickness(Wui.Space.Sm, 0, 0, 0);
+            b.Margin = new Thickness(0, 0, Wui.Space.Md, Wui.Space.Md);
+            b.SetResourceReference(WinButton.BackgroundProperty, Wui.KRedSoft);
             b.Click += delegate { run(); };
             _quickButtons.Add(b);
             row.Children.Add(b);
+        }
+
+        /// <summary>自定义命令按钮：左键点击执行、右键菜单排序/删除。</summary>
+        private void AddCustomQuick(WrapPanel row, CustomQuick q)
+        {
+            WinButton b = Wui.Button(q.Name);
+            b.Padding = new Thickness(14, 6, 14, 7);
+            b.Margin = new Thickness(0, 0, Wui.Space.Md, Wui.Space.Md);
+            b.ToolTip = q.Command;
+            b.Click += delegate { RunCustomAction(q); };
+            // 右键菜单：上移 / 下移 / 删除（标准控件，稳定可靠）
+            b.MouseRightButtonUp += delegate
+            {
+                ContextMenu menu = new ContextMenu();
+                MenuItem up = new MenuItem { Header = "上移" };
+                MenuItem down = new MenuItem { Header = "下移" };
+                MenuItem del = new MenuItem { Header = "删除" };
+                up.Click += delegate
+                {
+                    List<CustomQuick> cs = _settings.CustomQuicks;
+                    int i = cs.IndexOf(q);
+                    if (i > 0) { cs.RemoveAt(i); cs.Insert(i - 1, q); SettingsStore.Save(_settings); RefreshQuickRow(); }
+                };
+                down.Click += delegate
+                {
+                    List<CustomQuick> cs = _settings.CustomQuicks;
+                    int i = cs.IndexOf(q);
+                    if (i >= 0 && i < cs.Count - 1) { cs.RemoveAt(i); cs.Insert(i + 1, q); SettingsStore.Save(_settings); RefreshQuickRow(); }
+                };
+                del.Click += delegate
+                {
+                    if (!Wui.Confirm(_owner, "删除自定义", "删除自定义快捷「" + q.Name + "」？")) return;
+                    _settings.CustomQuicks.Remove(q);
+                    SettingsStore.Save(_settings);
+                    RefreshQuickRow();
+                };
+                List<CustomQuick> cur = _settings.CustomQuicks;
+                int curIdx = cur.IndexOf(q);
+                up.IsEnabled = curIdx > 0;
+                down.IsEnabled = curIdx >= 0 && curIdx < cur.Count - 1;
+                menu.Items.Add(up);
+                menu.Items.Add(down);
+                menu.Items.Add(new Separator());
+                menu.Items.Add(del);
+                menu.PlacementTarget = b;
+                menu.Placement = PlacementMode.Bottom;
+                menu.IsOpen = true;
+            };
+            _quickButtons.Add(b);
+            row.Children.Add(b);
+        }
+
+        // ---------------- 自定义快捷：名字 + 命令 + 执行方式 + 是否以登录用户运行，保存后成为卡内一个按钮
+        private void QuickCustomDialog()
+        {
+            Window w = new Window();
+            Grid body;
+            Wui.Frame(w, "自定义快捷", out body, 500, 0, false);
+            w.SizeToContent = SizeToContent.Height;
+            Wui.Center(w, _owner);
+
+            StackPanel p = new StackPanel();
+            p.Margin = new Thickness(Wui.Space.Xxl, Wui.Space.Sm, Wui.Space.Xxl, Wui.Space.Xxl);
+            p.Children.Add(Wui.Text("名字（按钮上显示，最多 9 个字）", Wui.SizeCap, false, Wui.KTextMut));
+            TextBox name = Wui.Input();
+            name.MaxLength = 9;
+            name.Margin = new Thickness(0, Wui.Space.Xs, 0, 0);
+            p.Children.Add(name);
+            TextBlock cmdLab = Wui.Text("命令", Wui.SizeCap, false, Wui.KTextMut);
+            cmdLab.Margin = new Thickness(0, Wui.Space.Md, 0, 0);
+            p.Children.Add(cmdLab);
+            TextBox cmd = Wui.Input();
+            cmd.AcceptsReturn = true;
+            cmd.Height = 80;
+            cmd.VerticalContentAlignment = VerticalAlignment.Top;
+            cmd.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+            cmd.Margin = new Thickness(0, Wui.Space.Xs, 0, 0);
+            p.Children.Add(cmd);
+            StackPanel mode = Wui.HStack();
+            mode.Margin = new Thickness(0, Wui.Space.Md, 0, 0);
+            TextBlock ml = Wui.Text("执行方式", Wui.SizeBody, false, Wui.KText);
+            ml.VerticalAlignment = VerticalAlignment.Center;
+            ml.Margin = new Thickness(0, 0, Wui.Space.Sm, 0);
+            mode.Children.Add(ml);
+            System.Windows.Controls.RadioButton rCmd = Wui.Radio("CMD");
+            rCmd.IsChecked = true;
+            System.Windows.Controls.RadioButton rPs = Wui.Radio("PowerShell");
+            rPs.Margin = new Thickness(Wui.Space.Md, 0, 0, 0);
+            mode.Children.Add(rCmd);
+            mode.Children.Add(rPs);
+            CheckBox inter = Wui.Check("以登录用户运行");
+            inter.Margin = new Thickness(Wui.Space.Lg, 0, 0, 0);
+            mode.Children.Add(inter);
+            p.Children.Add(mode);
+            TextBlock hint = Wui.Text("保存后加到卡片末尾，右键按钮可上移/下移/删除。", Wui.SizeCap, false, Wui.KTextMut);
+            hint.Margin = new Thickness(0, Wui.Space.Md, 0, 0);
+            p.Children.Add(hint);
+
+            StackPanel btns = Wui.HStack();
+            btns.HorizontalAlignment = HorizontalAlignment.Right;
+            btns.Margin = new Thickness(0, Wui.Space.Lg, 0, 0);
+            WinButton cancel = Wui.Button("取消");
+            cancel.Padding = new Thickness(16, 7, 16, 8);
+            cancel.Click += delegate { w.Close(); };
+            WinButton ok = Wui.PrimaryButton("保存");
+            ok.Padding = new Thickness(16, 7, 16, 8);
+            ok.Margin = new Thickness(Wui.Space.Sm, 0, 0, 0);
+            ok.Click += delegate
+            {
+                string n = (name.Text ?? "").Trim();
+                string c = (cmd.Text ?? "").Trim();
+                if (n.Length == 0) { name.Focus(); return; }
+                if (c.Length == 0) { cmd.Focus(); return; }
+                CustomQuick q = new CustomQuick();
+                q.Name = n;
+                q.Command = c;
+                q.PowerShell = rPs.IsChecked == true;
+                q.Interactive = inter.IsChecked == true;
+                _settings.CustomQuicks.Add(q);
+                SettingsStore.Save(_settings);
+                RefreshQuickRow();
+                w.Close();
+            };
+            btns.Children.Add(cancel);
+            btns.Children.Add(ok);
+            p.Children.Add(btns);
+            body.Children.Add(p);
+
+            name.Focus();
+            w.KeyDown += delegate(object s, System.Windows.Input.KeyEventArgs e)
+            {
+                if (e.Key == System.Windows.Input.Key.Escape) w.Close();
+            };
+            w.ShowDialog();
+        }
+
+        /// <summary>执行自定义快捷：与「执行命令」同规则拼命令，执行前确认并预览命令。</summary>
+        private void RunCustomAction(CustomQuick q)
+        {
+            string command = q.PowerShell ? "powershell -NoProfile -ExecutionPolicy Bypass -Command " + q.Command : "cmd /c " + q.Command;
+            RunQuickFlow(q.Name, delegate(int n)
+            {
+                return "将在 " + n + " 台学生机上" + (q.Interactive ? "以登录用户身份" : "以 SYSTEM 身份") +
+                    "执行「" + q.Name + "」：\r\n\r\n  " + Wui.Short(q.Command, 300) + "\r\n\r\n确认执行？";
+            }, delegate(Machine m)
+            {
+                if (q.Interactive) return RunInteractive(m, command, 300);
+                return Remote.Exec(TargetFor(m), command, 300 * 1000);
+            });
         }
 
         /// <summary>快捷操作通用流程：确认 → 逐台执行 work → 日志逐台回显成功/失败原因。</summary>
