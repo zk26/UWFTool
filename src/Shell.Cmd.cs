@@ -318,7 +318,8 @@ namespace UwfTeacher
                     string reportId, perr;
                     uint outerPid;
                     if (Remote.StartInstallInteractive(tg, command, null, out reportId, out outerPid, out perr))
-                        r = Remote.WaitInstall(tg, reportId, outerPid, sec * 1000, null, _alive);
+                        // _alive 是“窗口还在=true”，WaitInstall 的 cancelled 是“要取消=true”，必须取反
+                        r = Remote.WaitInstall(tg, reportId, outerPid, sec * 1000, null, delegate { return !_alive(); });
                     else
                     {
                         r = new UwfResult();
@@ -699,7 +700,8 @@ namespace UwfTeacher
                 er.StdErr = perr;
                 return er;
             }
-            return Remote.WaitInstall(tg, reportId, outerPid, timeoutSec * 1000, null, _alive);
+            // 同上：把存活委托取反成取消委托，否则交互执行会被立刻判定为已取消
+            return Remote.WaitInstall(tg, reportId, outerPid, timeoutSec * 1000, null, delegate { return !_alive(); });
         }
 
         // ---------------- 打开网页：先探测浏览器和登录用户，没装所选浏览器就改用系统默认浏览器打开
