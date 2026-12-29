@@ -1,9 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using WinButton = System.Windows.Controls.Button;
 
@@ -209,7 +212,7 @@ namespace UwfTeacher
             cBody.Children.Add(optRow);
             body.Children.Add(cCard);
 
-            // ---------------- 快捷操作卡：常用动作一键下发（打开网页/弹窗提醒/程序/锁屏/重启资源管理器）
+            // ---------------- 快捷操作卡：常用动作一键下发（打开网页/弹窗提醒/程序/重启资源管理器）
             BuildQuickCard(body);
 
             // ---------------- 进度状态行：单独暴露给页面，放到页标题下方的醒目横幅里（页面负责挂载）
@@ -456,7 +459,6 @@ namespace UwfTeacher
             AddQuick(_flow, "打开网页", delegate { QuickOpenWeb(); });
             AddQuick(_flow, "弹窗提醒", delegate { QuickMsg(); });
             AddQuick(_flow, "打开程序", delegate { QuickProgram(); });
-            AddQuick(_flow, "锁屏", delegate { QuickLock(); });
             AddQuick(_flow, "重启资源管理器", delegate { QuickExplorer(); });
             foreach (CustomQuick q in _settings.CustomQuicks) AddCustomQuick(_flow, q);
 
@@ -839,41 +841,148 @@ namespace UwfTeacher
             return "";
         }
 
-        // ---------------- 弹窗提醒：msg.exe 在学生机桌面弹系统消息框
+        // ---------------- 弹窗提醒：在学生机桌面弹「老师提醒你」消息框，可带图片
         private void QuickMsg()
         {
-            string text = Wui.Prompt(_owner, "弹窗提醒", "输入要在学生机桌面显示的提醒内容：", "");
-            if (text == null) return;
-            text = text.Trim();
+            Window w = new Window();
+            Grid body;
+            Wui.Frame(w, "弹窗提醒", out body, 520, 0, false);
+            w.SizeToContent = SizeToContent.Height;
+            Wui.Center(w, _owner);
+
+            string title = "老师提醒你";
+            string text = "";
+            string image = "";
+            StackPanel p = new StackPanel();
+            p.Margin = new Thickness(Wui.Space.Xxl, Wui.Space.Sm, Wui.Space.Xxl, Wui.Space.Xxl);
+            p.Children.Add(Wui.Text("标题（学生机窗口顶部显示，留空用「老师提醒你」）", Wui.SizeCap, false, Wui.KTextMut));
+            TextBox titleBox = Wui.Input("老师提醒你");
+            titleBox.Margin = new Thickness(0, Wui.Space.Xs, 0, 0);
+            p.Children.Add(titleBox);
+            TextBlock msgLab = Wui.Text("提醒内容", Wui.SizeCap, false, Wui.KTextMut);
+            msgLab.Margin = new Thickness(0, Wui.Space.Md, 0, 0);
+            p.Children.Add(msgLab);
+            TextBox input = Wui.Input();
+            input.AcceptsReturn = true;
+            input.Height = 80;
+            input.VerticalContentAlignment = VerticalAlignment.Top;
+            input.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+            input.Margin = new Thickness(0, Wui.Space.Xs, 0, 0);
+            p.Children.Add(input);
+
+            // ---------------- 图片选择 + 预览
+            Image preview = new Image();
+            preview.MaxWidth = 300;
+            preview.MaxHeight = 180;
+            preview.Margin = new Thickness(0, Wui.Space.Sm, 0, 0);
+            preview.HorizontalAlignment = HorizontalAlignment.Left;
+            preview.Stretch = Stretch.Uniform;
+            preview.Visibility = Visibility.Collapsed;
+
+            StackPanel imgRow = Wui.HStack();
+            imgRow.Margin = new Thickness(0, Wui.Space.Md, 0, 0);
+            TextBlock imgLab = Wui.Text("配图", Wui.SizeBody, false, Wui.KText);
+            imgLab.VerticalAlignment = VerticalAlignment.Center;
+            imgLab.Margin = new Thickness(0, 0, Wui.Space.Sm, 0);
+            imgRow.Children.Add(imgLab);
+            TextBox imgPath = Wui.Input();
+            imgPath.IsReadOnly = true;
+            imgPath.Margin = new Thickness(0, 0, Wui.Space.Sm, 0);
+            imgRow.Children.Add(imgPath);
+            WinButton pickImg = Wui.Button("选图片…");
+            pickImg.Click += delegate
+            {
+                Microsoft.Win32.OpenFileDialog dlg = new Microsoft.Win32.OpenFileDialog();
+                dlg.Title = "选择提醒配图";
+                dlg.Filter = "图片文件|*.jpg;*.jpeg;*.png;*.bmp;*.gif|所有文件|*.*";
+                if (dlg.ShowDialog(w) == true)
+                {
+                    imgPath.Text = dlg.FileName;
+                    LoadMsgPreview(preview, dlg.FileName);
+                }
+            };
+            imgRow.Children.Add(pickImg);
+            p.Children.Add(imgRow);
+            p.Children.Add(preview);
+
+            StackPanel btns = Wui.HStack();
+            btns.HorizontalAlignment = HorizontalAlignment.Right;
+            btns.Margin = new Thickness(0, Wui.Space.Lg, 0, 0);
+            WinButton cancel = Wui.Button("取消");
+            cancel.Padding = new Thickness(16, 7, 16, 8);
+            cancel.Click += delegate { w.Close(); };
+            WinButton ok = Wui.PrimaryButton("发送");
+            ok.Padding = new Thickness(16, 7, 16, 8);
+            ok.Margin = new Thickness(Wui.Space.Sm, 0, 0, 0);
+            ok.Click += delegate
+            {
+                title = (titleBox.Text ?? "").Trim();
+                if (title.Length == 0) title = "老师提醒你";
+                text = (input.Text ?? "").Trim();
+                if (text.Length == 0) { input.Focus(); return; }
+                image = (imgPath.Text ?? "").Trim();
+                if (image.Length > 0 && !File.Exists(image)) { Wui.Message(w, "提示", "选中的图片不存在，请重新选择。"); return; }
+                w.Close();
+            };
+            btns.Children.Add(cancel);
+            btns.Children.Add(ok);
+            p.Children.Add(btns);
+            body.Children.Add(p);
+
+            input.Focus();
+            w.KeyDown += delegate(object s, System.Windows.Input.KeyEventArgs e)
+            {
+                if (e.Key == System.Windows.Input.Key.Escape) w.Close();
+            };
+            w.ShowDialog();
             if (text.Length == 0) return;
-            string t = BatchEsc(text);
-            RunQuickFlow("弹窗提醒", delegate(int n) { return "将在 " + n + " 台学生机桌面弹出提醒框，确认执行？"; },
-                delegate(Machine m) { return RunInteractive(m, "msg.exe * " + t, 60); });
+            bool hasImg = image.Length > 0;
+            RunQuickFlow("弹窗提醒", delegate(int n) { return "将在 " + n + " 台学生机桌面弹出「" + title + "」提醒框" + (hasImg ? "（含配图）" : "") + "，确认执行？"; },
+                delegate(Machine m)
+                {
+                    return Remote.ShowTeacherMsg(TargetFor(m), title, text, hasImg ? image : null, 120000, delegate { return !_alive(); });
+                });
         }
 
-        /// <summary>批处理特殊字符转义：消息文本原样传给学生机，不吃掉 & | % 等符号。</summary>
-        private static string BatchEsc(string s)
+        private void LoadMsgPreview(Image preview, string path)
         {
-            s = s.Replace("%", "%%");
-            string specials = "&|<>()^\"!";
-            foreach (char c in specials) s = s.Replace(c.ToString(), "^" + c);
-            return s;
+            preview.Source = null;
+            preview.Visibility = Visibility.Collapsed;
+            if (string.IsNullOrEmpty(path) || !File.Exists(path)) return;
+            try
+            {
+                BitmapImage bmp = new BitmapImage();
+                bmp.BeginInit();
+                bmp.CacheOption = BitmapCacheOption.OnLoad;   // 加载完释放文件句柄，不影响后面分发
+                bmp.UriSource = new Uri(path);
+                bmp.DecodePixelWidth = 600;
+                bmp.EndInit();
+                bmp.Freeze();
+                preview.Source = bmp;
+                preview.Visibility = Visibility.Visible;
+            }
+            catch
+            {
+                // 打不开的图仍允许发送，学生机端会自动忽略
+            }
         }
 
-        // ---------------- 打开程序：小菜单一键选记事本/计算器/画图
+        // ---------------- 打开程序：内置程序 + 扫描学生机已有程序（缓存到设置，下次直接用）
         private void QuickProgram()
         {
             string[] names = { "记事本", "计算器", "画图" };
             string[] cmds = { "start \"\" notepad", "start \"\" calc", "start \"\" mspaint" };
-            int pick = -1;
+
             Window w = new Window();
             Grid body;
-            Wui.Frame(w, "打开程序", out body, 360, 0, false);
+            Wui.Frame(w, "打开程序", out body, 420, 0, false);
             w.SizeToContent = SizeToContent.Height;
             Wui.Center(w, _owner);
             StackPanel p = new StackPanel();
             p.Margin = new Thickness(Wui.Space.Xxl, Wui.Space.Sm, Wui.Space.Xxl, Wui.Space.Xxl);
             p.Children.Add(Wui.Text("在勾选的学生机桌面打开：", Wui.SizeBody, false, Wui.KText));
+
+            // 内置程序固定最前
             for (int i = 0; i < names.Length; i++)
             {
                 int idx = i;
@@ -881,21 +990,140 @@ namespace UwfTeacher
                 b.Padding = new Thickness(0, 7, 0, 8);
                 b.HorizontalAlignment = HorizontalAlignment.Stretch;
                 if (i > 0) b.Margin = new Thickness(0, Wui.Space.Sm, 0, 0);
-                b.Click += delegate { pick = idx; w.Close(); };
+                b.Click += delegate { w.Close(); LaunchProgram(names[idx], cmds[idx]); };
                 p.Children.Add(b);
             }
+
+            // 已扫描并缓存的程序：直接列出，不再每台重扫
+            if (_settings.ProgramQuicks.Count > 0)
+            {
+                TextBlock cachedLab = Wui.Text("已扫描的程序（点开即用，不用再扫）", Wui.SizeCap, false, Wui.KTextMut);
+                cachedLab.Margin = new Thickness(0, Wui.Space.Lg, 0, 0);
+                p.Children.Add(cachedLab);
+                foreach (ProgramQuick q in _settings.ProgramQuicks)
+                {
+                    WinButton b = Wui.Button(q.Name);
+                    b.Padding = new Thickness(0, 7, 0, 8);
+                    b.HorizontalAlignment = HorizontalAlignment.Stretch;
+                    b.Margin = new Thickness(0, Wui.Space.Sm, 0, 0);
+                    b.ToolTip = q.Command;
+                    b.Click += delegate { w.Close(); LaunchProgram(q.Name, q.Command); };
+                    p.Children.Add(b);
+                }
+            }
+
+            // 扫描入口：把学生机上的程序扫出来，选一个加入上面的列表（下次直接用）
+            WinButton scan = Wui.Button("扫描学生机已有程序…");
+            scan.Padding = new Thickness(0, 7, 0, 8);
+            scan.HorizontalAlignment = HorizontalAlignment.Stretch;
+            scan.Margin = new Thickness(0, Wui.Space.Lg, 0, 0);
+            scan.Click += delegate { ScanAndPickProgram(w); };
+            p.Children.Add(scan);
+            TextBlock hint = Wui.Text("扫描只在第一台勾选的学生机上进行，选中的程序会记住，下次不用再扫。", Wui.SizeCap, false, Wui.KTextMut);
+            hint.Margin = new Thickness(0, Wui.Space.Sm, 0, 0);
+            hint.TextWrapping = TextWrapping.Wrap;
+            p.Children.Add(hint);
+
             body.Children.Add(p);
             w.ShowDialog();
-            if (pick < 0) return;
-            RunQuickFlow("打开" + names[pick], null,
-                delegate(Machine m) { return RunInteractive(m, cmds[pick], 60); });
         }
 
-        // ---------------- 锁屏
-        private void QuickLock()
+        /// <summary>扫描第一台勾选学生机的开始菜单程序，弹出列表让老师选一个，选中的加入缓存并启动。</summary>
+        private void ScanAndPickProgram(Window owner)
         {
-            RunQuickFlow("锁屏", delegate(int n) { return "将在 " + n + " 台学生机上锁屏，确认执行？"; },
-                delegate(Machine m) { return RunInteractive(m, "rundll32.exe user32.dll,LockWorkStation", 60); });
+            Machine m = FirstChecked();
+            if (m == null) { Wui.Message(owner, "提示", "请先勾选一台计算机，用它来扫描学生机程序。"); return; }
+
+            // 扫描是远程操作，可能几秒到几十秒：后台跑，不冻结界面
+            owner.Cursor = System.Windows.Input.Cursors.Wait;
+            RemoteTarget tg = TargetFor(m);
+            System.Threading.Tasks.Task.Factory.StartNew(delegate
+            {
+                string err;
+                List<Remote.RemoteLinkInfo> links = Remote.ScanStartMenuLinks(tg, 60000, out err);
+                Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    owner.Cursor = System.Windows.Input.Cursors.Arrow;
+                    OnProgramScanned(owner, m, links, err);
+                }));
+            });
+        }
+
+        /// <summary>扫描结果回到 UI 线程：报错或弹选择窗口。</summary>
+        private void OnProgramScanned(Window owner, Machine m, List<Remote.RemoteLinkInfo> links, string err)
+        {
+            if (links == null || links.Count == 0)
+            {
+                Wui.Message(owner, "扫描结果", err.Length > 0 ? "扫描失败：" + err : "没有在学生机上扫描到程序。");
+                return;
+            }
+
+            Window picker = new Window();
+            Grid pbody;
+            Wui.Frame(picker, "选择要打开的程序", out pbody, 460, 0, false);
+            picker.SizeToContent = SizeToContent.Height;
+            Wui.Center(picker, owner);
+            StackPanel pp = new StackPanel();
+            pp.Margin = new Thickness(Wui.Space.Xxl, Wui.Space.Sm, Wui.Space.Xxl, Wui.Space.Xxl);
+            pp.Children.Add(Wui.Text("在「" + m.DisplayName + "」上扫描到 " + links.Count + " 个程序，点一个就在学生机打开（并记住，下次直接用）：", Wui.SizeCap, false, Wui.KTextMut));
+            ScrollViewer sv = new ScrollViewer();
+            sv.MaxHeight = 300;
+            sv.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+            sv.Margin = new Thickness(0, Wui.Space.Md, 0, 0);
+            StackPanel list = new StackPanel();
+            foreach (Remote.RemoteLinkInfo l in links)
+            {
+                WinButton b = Wui.Button(l.Name);
+                b.Padding = new Thickness(0, 7, 0, 8);
+                b.HorizontalAlignment = HorizontalAlignment.Stretch;
+                b.Margin = new Thickness(0, Wui.Space.Sm, 0, 0);
+                b.ToolTip = l.TargetPath;
+                b.Click += delegate
+                {
+                    // 拼启动命令：start "" "<exe>" <args>；路径加引号，参数原样
+                    string cmd = "start \"\" \"" + l.TargetPath + "\"";
+                    if (l.Args.Length > 0) cmd += " " + l.Args;
+                    // 记住到设置：同名覆盖
+                    _settings.ProgramQuicks.RemoveAll(delegate(ProgramQuick x) { return x.Name == l.Name; });
+                    ProgramQuick q = new ProgramQuick();
+                    q.Name = l.Name;
+                    q.Command = cmd;
+                    _settings.ProgramQuicks.Add(q);
+                    SettingsStore.Save(_settings);
+                    picker.Close();
+                    owner.Close();   // 关掉「打开程序」主弹窗，直接开始下发
+                    LaunchProgram(l.Name, cmd);
+                };
+                list.Children.Add(b);
+            }
+            sv.Content = list;
+            pp.Children.Add(sv);
+            WinButton close = Wui.Button("关闭");
+            close.Padding = new Thickness(16, 7, 16, 8);
+            close.HorizontalAlignment = HorizontalAlignment.Right;
+            close.Margin = new Thickness(0, Wui.Space.Md, 0, 0);
+            close.Click += delegate { picker.Close(); };
+            pp.Children.Add(close);
+            pbody.Children.Add(pp);
+            picker.ShowDialog();
+        }
+
+        /// <summary>取第一台勾选的学生机；没勾就返回 null（扫描需要一台机器做模板）。</summary>
+        private Machine FirstChecked()
+        {
+            foreach (Machine m in _candidates)
+            {
+                CheckBox c;
+                if (_checks.TryGetValue(m, out c) && c.IsChecked == true) return m;
+            }
+            return null;
+        }
+
+        /// <summary>在勾选的学生机上打开程序（以登录用户身份，窗口出现在学生机桌面）。</summary>
+        private void LaunchProgram(string name, string command)
+        {
+            RunQuickFlow("打开" + name, null,
+                delegate(Machine m) { return RunInteractive(m, command, 60); });
         }
 
         // ---------------- 重启资源管理器：桌面卡死/任务栏消失时救急

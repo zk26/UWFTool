@@ -283,6 +283,16 @@ namespace UwfTeacher
         public int CardOpacity = 100;
         /// <summary>执行命令页快捷操作卡的自定义按钮（存 settings.xml，重启仍在）。</summary>
         public List<CustomQuick> CustomQuicks = new List<CustomQuick>();
+
+        /// <summary>「打开程序」扫描到的学生机程序快捷项（存 settings.xml，避免每次重扫）。</summary>
+        public List<ProgramQuick> ProgramQuicks = new List<ProgramQuick>();
+    }
+
+    /// <summary>「打开程序」扫描缓存：程序名 + 学生机上的启动路径（用哪个学生机扫到就以它为模板）。</summary>
+    public class ProgramQuick
+    {
+        public string Name = "";
+        public string Command = "";
     }
 
     /// <summary>执行命令页的自定义快捷：名字 + 命令 + 执行方式 + 是否以登录用户运行。</summary>
@@ -448,6 +458,17 @@ namespace UwfTeacher
                         if (q.Name.Length > 0 && q.Command.Length > 0) s.CustomQuicks.Add(q);
                     }
                 }
+                XmlNodeList pqs = root.SelectNodes("programquick");
+                if (pqs != null)
+                {
+                    foreach (XmlNode qn in pqs)
+                    {
+                        ProgramQuick q = new ProgramQuick();
+                        q.Name = Node(qn, "name");
+                        q.Command = Node(qn, "cmd");
+                        if (q.Name.Length > 0 && q.Command.Length > 0) s.ProgramQuicks.Add(q);
+                    }
+                }
                 string enc = Node(root, "password");
                 if (enc.Length > 0)
                 {
@@ -526,6 +547,13 @@ namespace UwfTeacher
                         w.WriteElementString("cmd", q.Command ?? "");
                         w.WriteElementString("ps", q.PowerShell ? "1" : "0");
                         w.WriteElementString("inter", q.Interactive ? "1" : "0");
+                        w.WriteEndElement();
+                    }
+                    foreach (ProgramQuick q in s.ProgramQuicks)
+                    {
+                        w.WriteStartElement("programquick");
+                        w.WriteElementString("name", q.Name ?? "");
+                        w.WriteElementString("cmd", q.Command ?? "");
                         w.WriteEndElement();
                     }
                     w.WriteEndElement();

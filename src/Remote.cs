@@ -1800,6 +1800,214 @@ namespace UwfTeacher
             // BMP 与源图都是固定名，每次换壁纸覆盖，不会堆积。
         }
 
+        // ---------------------------------------------------------------- 老师提醒（弹窗+图片）
+
+        /// <summary>
+        /// 在学生机已登录用户桌面弹「老师提醒你」消息框：可带图片。
+        /// 文本与图片先推到 C:\Users\Public\UWFtool\msg，再用计划任务（Interactive 令牌）在用户会话里
+        /// 起一个 powershell 弹 Windows Forms 消息框（非阻塞，老师继续做别的事不挡学生）。
+        /// 学生点「知道了」即关，不往学生机留任何脚本。
+        /// </summary>
+        public static UwfResult ShowTeacherMsg(RemoteTarget t, string title, string text, string localImage, int timeoutMs, Func<bool> cancelled)
+        {
+            UwfResult r = new UwfResult();
+            r.Command = "老师提醒 " + Wui.Short(title, 40);
+
+            string id = Guid.NewGuid().ToString("N").Substring(0, 8);
+            string dir = @"C:\Users\Public\UWFtool\msg";
+            string imgName = "uwf_msg" + (Path.GetExtension(localImage ?? "") ?? "").ToLowerInvariant();
+            if (imgName.Length < 10) imgName = "uwf_msg.png";
+            string innerName = "msg_" + id + ".ps1";          // 计划任务里跑：真正弹窗（用户会话）
+            string outerPsName = "msg_" + id + ".outer.ps1";  // WMI 里跑：注册计划任务并等完成标记
+            string runName = "msg_" + id + ".cmd";
+            string doneName = "msg_" + id + ".done";
+            string logName = "msg_" + id + ".log";
+
+            string auth = ConnectShare(t);
+            if (auth.Length > 0) { r.StdErr = auth; r.ExitCode = -14; return r; }
+            try
+            {
+                string root = @"\\" + t.Host + @"\C$\Users\Public\UWFtool\msg";
+                try { Directory.CreateDirectory(root); }
+                catch (Exception ex) { r.StdErr = "无法访问 \\\\" + t.Host + "\\C$（" + ex.Message + "）。"; r.ExitCode = -14; return r; }
+
+                // 1) 推图片（可选）
+                bool hasImg = !string.IsNullOrEmpty(localImage) && File.Exists(localImage);
+                if (hasImg)
+                {
+                    try { CopyFileWithProgress(localImage, Path.Combine(root, imgName), null); }
+                    catch (Exception ex)
+                    {
+                        r.StdErr = "分发提醒图片失败：" + ex.Message;
+                        r.ExitCode = -15;
+                        return r;
+                    }
+                }
+
+                // 2) 写脚本：用 PowerShell 弹 System.Windows.Forms 消息框（带图片 + 标题，非阻塞）
+                string titleEsc = (title ?? "").Replace("'", "''");
+                string textEsc = (text ?? "").Replace("'", "''");
+                string inner =
+                    "$ErrorActionPreference='Continue'\r\n" +
+                    "$done='" + dir + "\\" + doneName + "'\r\n" +
+                    "Remove-Item $done -ErrorAction SilentlyContinue\r\n" +
+                    "Add-Type -AssemblyName System.Windows.Forms\r\n" +
+                    "Add-Type -AssemblyName System.Drawing\r\n" +
+                    "$f=New-Object System.Windows.Forms.Form\r\n" +
+                    "$f.Text='" + titleEsc + "'\r\n" +
+                    "$f.StartPosition='CenterScreen'\r\n" +
+                    "$f.TopMost=$true\r\n" +
+                    "$f.FormBorderStyle='FixedDialog'\r\n" +
+                    "$f.MaximizeBox=$false\r\n" +
+                    "$f.MinimizeBox=$false\r\n" +
+                    "$f.ShowInTaskbar=$false\r\n" +
+                    "$f.Width=460\r\n" +
+                    "$lab=New-Object System.Windows.Forms.Label\r\n" +
+                    "$lab.AutoSize=$false\r\n" +
+                    "$lab.Dock='Top'\r\n" +
+                    "$lab.TextAlign='MiddleLeft'\r\n" +
+                    "$lab.Padding=New-Object System.Windows.Forms.Padding(24,20,24,12)\r\n" +
+                    "$lab.Font=New-Object System.Drawing.Font('Microsoft YaHei UI',12)\r\n" +
+                    "$lab.Text='" + titleEsc + "'\r\n" +
+                    "$f.Controls.Add($lab)\r\n";
+                if (hasImg)
+                {
+                    inner +=
+                        "$pb=New-Object System.Windows.Forms.PictureBox\r\n" +
+                        "$pb.SizeMode='Zoom'\r\n" +
+                        "$pb.Dock='Fill'\r\n" +
+                        "$img='" + dir + "\\" + imgName + "'\r\n" +
+                        "if(Test-Path $img){ try{ $pb.Image=[System.Drawing.Image]::FromFile($img) }catch{ } }\r\n" +
+                        "$f.Controls.Add($pb)\r\n";
+                }
+                inner +=
+                    "$msg=New-Object System.Windows.Forms.Label\r\n" +
+                    "$msg.AutoSize=$false\r\n" +
+                    "$msg.Dock='Bottom'\r\n" +
+                    "$msg.TextAlign='MiddleLeft'\r\n" +
+                    "$msg.Padding=New-Object System.Windows.Forms.Padding(24,12,24,8)\r\n" +
+                    "$msg.Font=New-Object System.Drawing.Font('Microsoft YaHei UI',11)\r\n" +
+                    "$msg.Text='" + textEsc + "'\r\n" +
+                    "$f.Controls.Add($msg)\r\n" +
+                    "$ok=New-Object System.Windows.Forms.Button\r\n" +
+                    "$ok.Text='知道了'\r\n" +
+                    "$ok.Width=96\r\n" +
+                    "$ok.Height=32\r\n" +
+                    "$ok.DialogResult='OK'\r\n" +
+                    "$f.AcceptButton=$ok\r\n" +
+                    "$f.CancelButton=$ok\r\n" +
+                    "$ok.Add_Click({ $f.Close() })\r\n" +
+                    "$f.Controls.Add($ok)\r\n" +
+                    // 布局：标题上、图片中（若有）、文本下、按钮右下
+                    "$ok.Anchor='Bottom|Right'\r\n" +
+                    "$ok.Location=New-Object System.Drawing.Point(($f.ClientSize.Width-$ok.Width-24),($f.ClientSize.Height-$ok.Height-16))\r\n" +
+                    "$f.Shown += { Set-Content -Path $done -Value 'OK' }\r\n" +
+                    "$f.ShowDialog()\r\n" +
+                    "exit 0\r\n";
+
+                string outerPs =
+                    "$ErrorActionPreference='Continue'\r\n" +
+                    "$u=(Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue).UserName\r\n" +
+                    "if(-not $u){ Set-Content -Path '" + dir + "\\" + doneName + "' -Value 'ERR: 目标机当前没有用户登录桌面，提醒窗口无法弹出'; exit 3 }\r\n" +
+                    "$n='UWFt-msg_" + id + "'\r\n" +
+                    "$a=New-ScheduledTaskAction -Execute 'powershell.exe' -Argument '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + dir + "\\" + innerName + "\"'\r\n" +
+                    "$p=New-ScheduledTaskPrincipal -UserId $u -LogonType Interactive -RunLevel Highest\r\n" +
+                    "try{\r\n" +
+                    "Register-ScheduledTask -TaskName $n -Action $a -Principal $p -Force | Out-Null\r\n" +
+                    "Start-ScheduledTask -TaskName $n\r\n" +
+                    "$deadline=(Get-Date).AddSeconds(15)\r\n" +
+                    "while((Get-Date) -lt $deadline){ if(Test-Path '" + dir + "\\" + doneName + "'){ break }; Start-Sleep -Seconds 1 }\r\n" +
+                    "Unregister-ScheduledTask -TaskName $n -Confirm:$false -ErrorAction SilentlyContinue\r\n" +
+                    "}catch{ Set-Content -Path '" + dir + "\\" + doneName + "' -Value ('ERR: ' + $_.Exception.Message) }\r\n" +
+                    "'TASK-END'\r\n";
+
+                string outer =
+                    "@echo off\r\n" +
+                    "chcp 936 >nul 2>&1\r\n" +
+                    "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"" + dir + "\\" + outerPsName + "\" > \"" + dir + "\\" + logName + "\" 2>&1\r\n";
+
+                try
+                {
+                    File.WriteAllText(Path.Combine(root, innerName), inner, new UTF8Encoding(true));
+                    File.WriteAllText(Path.Combine(root, outerPsName), outerPs, new UTF8Encoding(true));
+                    File.WriteAllText(Path.Combine(root, runName), outer, ScriptEncoding());
+                }
+                catch (Exception ex)
+                {
+                    r.StdErr = "无法写入远程脚本：" + ex.Message;
+                    r.ExitCode = -15;
+                    return r;
+                }
+
+                // 3) 启动外层脚本（WMI，管理员上下文），由它把真正弹窗的脚本排进计划任务
+                string startErr;
+                StartRemoteProcess(t, "cmd.exe /c \"" + dir + "\\" + runName + "\"", out startErr);
+                if (startErr.Length > 0)
+                {
+                    r.StdErr = startErr;
+                    r.ExitCode = -12;
+                    CleanupMsg(root, id);
+                    return r;
+                }
+
+                // 4) 等 done 标记（窗口已弹出），读回结果
+                string doneFile = Path.Combine(root, doneName);
+                string logFile = Path.Combine(root, logName);
+                System.Diagnostics.Stopwatch sw = System.Diagnostics.Stopwatch.StartNew();
+                string doneVal = "";
+                while (sw.ElapsedMilliseconds < timeoutMs)
+                {
+                    if (cancelled != null && cancelled()) { r.StdErr = "已取消"; r.ExitCode = -1; return r; }
+                    if (File.Exists(doneFile))
+                    {
+                        try { doneVal = File.ReadAllText(doneFile).Trim(); } catch { }
+                        if (doneVal.Length > 0) break;
+                    }
+                    System.Threading.Thread.Sleep(500);
+                }
+
+                if (doneVal.Length == 0)
+                {
+                    string log = "";
+                    try { log = File.ReadAllText(logFile).Trim(); } catch { }
+                    r.StdErr = "等了 " + (timeoutMs / 1000) + " 秒没等到提醒窗口弹出。" +
+                               (log.Length > 0 ? "日志：" + log : "目标机上的计划任务可能没跑起来（需要系统支持 PowerShell 计划任务命令）。");
+                    r.ExitCode = -13;
+                    return r;
+                }
+
+                if (doneVal == "OK")
+                {
+                    r.StdOut = "已弹出提醒";
+                    r.ExitCode = 0;
+                }
+                else
+                {
+                    r.StdErr = doneVal.StartsWith("ERR:") ? doneVal.Substring(4).Trim() : doneVal;
+                    r.ExitCode = -1;
+                }
+                return r;
+            }
+            finally
+            {
+                try { CleanupMsg(@"\\" + t.Host + @"\C$\Users\Public\UWFtool\msg", id); } catch { }
+                DisconnectShare(t);
+            }
+        }
+
+        private static void CleanupMsg(string root, string id)
+        {
+            foreach (string f in new string[]
+            {
+                "msg_" + id + ".ps1", "msg_" + id + ".outer.ps1", "msg_" + id + ".cmd",
+                "msg_" + id + ".done", "msg_" + id + ".log"
+            })
+            {
+                try { File.Delete(Path.Combine(root, f)); } catch { }
+            }
+            // 图片用固定名，下次覆盖；弹窗脚本不留，但图片保留避免残留
+        }
+
         // ---------------------------------------------------------------- static ip
 
         /// <summary>
