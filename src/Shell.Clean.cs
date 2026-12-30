@@ -72,6 +72,7 @@ namespace UwfTeacher
         private WinButton _scanBtn;
         private TextBlock _scanStatus;
         private TextBlock _resultCount;
+        private TextBox _search;                    // 扫描结果搜索框：过滤显示，全选/全不选只作用于匹配项
         private StackPanel _resultList;
         private ScrollViewer _resultSv;
         private readonly List<CleanItem> _items = new List<CleanItem>();
@@ -304,6 +305,23 @@ namespace UwfTeacher
             Grid.SetColumn(rBtns, 1);
             rHead.Children.Add(rBtns);
             rBody.Children.Add(rHead);
+
+            // ---------------- 搜索框：过滤扫描结果，全选 / 全不选只作用于匹配出来的项
+            Grid sRow = new Grid();
+            sRow.Margin = new Thickness(0, Wui.Space.Sm, 0, 0);
+            sRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            sRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            TextBlock sLab = Wui.Text("搜索", Wui.SizeBody, false, Wui.KText);
+            sLab.VerticalAlignment = VerticalAlignment.Center;
+            sLab.Margin = new Thickness(0, 0, Wui.Space.Sm, 0);
+            sRow.Children.Add(sLab);
+            _search = Wui.Input();
+            _search.ToolTip = "按路径或机器名过滤扫描结果；「全选 / 全不选」只作用于搜索出来的项，清空搜索恢复全部。";
+            _search.TextChanged += delegate { RefreshResults(); };
+            Grid.SetColumn(_search, 1);
+            sRow.Children.Add(_search);
+            rBody.Children.Add(sRow);
+
             _resultList = new StackPanel();
             _resultSv = new ScrollViewer();
             _resultSv.MaxHeight = 240;
@@ -570,9 +588,23 @@ namespace UwfTeacher
             m.LastError = r.Ok ? "" : Wui.Short(r.All, 200);
         }
 
-        /// <summary>把当前扫描结果整块刷进结果列表（UI 线程调用）。</summary>
+        /// <summary>某项是否命中搜索关键字（空关键字 = 全部命中）。</summary>
+        private static bool MatchItem(CleanItem it, string kw)
+        {
+            if (kw.Length == 0) return true;
+            return (it.Path + " " + it.M.DisplayName + " " + it.M.Name)
+                .IndexOf(kw, StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        private string SearchKeyword()
+        {
+            return _search == null ? "" : (_search.Text ?? "").Trim();
+        }
+
+        /// <summary>把当前扫描结果整块刷进结果列表（UI 线程调用）；有搜索关键字时只显示匹配的项。</summary>
         private void RefreshResults()
         {
+            string kw = SearchKeyword();
             List<CleanItem> snapshot;
             lock (_itemLock)
             {
@@ -587,20 +619,29 @@ namespace UwfTeacher
             _resultList.Children.Clear();
             foreach (CleanItem it in snapshot)
             {
+                if (!MatchItem(it, kw)) continue;
+
                 Grid row = new Grid();
                 row.Margin = new Thickness(0, 1, 0, 1);
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
                 row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                 CheckBox chk = Wui.Check("");
-                chk.IsChecked = false;
+                // 重建行（搜索过滤会频繁触发）必须保留原有勾选状态，不能一刀切清掉
+                chk.IsChecked = it.Chk != null && it.Chk.IsChecked == true;
                 chk.Checked += delegate { UpdateResultCount(); };
                 chk.Unchecked += delegate { UpdateResultCount(); };
                 chk.VerticalAlignment = VerticalAlignment.Center;
                 it.Chk = chk;
                 row.Children.Add(chk);
-                TextBlock t = Wui.Text(it.M.DisplayName + "（" + it.M.Name + "）  " + it.Path +
-                    (it.IsDir ? "  〔文件夹〕" : "  " + FmtSize(it.Size)), Wui.SizeBody, false, Wui.KText);
+
+                // 名字在前：长路径被截断时也能看到文件 / 文件夹叫什么，而不是只剩〔文件夹〕标记
+                string name = System.IO.Path.GetFileName(it.Path.TrimEnd('\\'));
+                if (name.Length == 0) name = it.Path;
+                TextBlock t = Wui.Text(it.M.DisplayName + "（" + it.M.Name + "）  " + name +
+                    (it.IsDir ? "  〔文件夹〕" : "  " + FmtSize(it.Size)) + "   " + it.Path,
+                    Wui.SizeBody, false, Wui.KText);
+                t.ToolTip = it.Path;
                 t.TextTrimming = TextTrimming.CharacterEllipsis;
                 t.VerticalAlignment = VerticalAlignment.Center;
                 t.Margin = new Thickness(Wui.Space.Md, 0, 0, 0);
@@ -610,7 +651,7 @@ namespace UwfTeacher
                 Grid.SetColumn(t, 1);
                 _resultList.Children.Add(row);
             }
-            _resultSv.Visibility = snapshot.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            _resultSv.Visibility = _resultList.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
             UpdateResultCount();
         }
 
@@ -618,9 +659,19 @@ namespace UwfTeacher
         {
             int total, sel;
             CountItems(out total, out sel);
-            _resultCount.Text = total == 0
-                ? "还没扫描。选好扫描位置和目标机器后点「扫描文件」。"
-                : "共 " + total + " 项，已勾选 " + sel + " 项。";
+            string kw = SearchKeyword();
+            if (kw.Length == 0)
+            {
+                _resultCount.Text = total == 0
+                    ? "还没扫描。选好扫描位置和目标机器后点「扫描文件」。"
+                    : "共 " + total + " 项，已勾选 " + sel + " 项。";
+                return;
+            }
+            int matched = 0;
+            lock (_itemLock)
+                foreach (CleanItem it in _items)
+                    if (MatchItem(it, kw)) matched++;
+            _resultCount.Text = "共 " + total + " 项，匹配 " + matched + " 项，已勾选 " + sel + " 项。";
         }
 
         private void CountItems(out int total, out int selected)
@@ -637,17 +688,20 @@ namespace UwfTeacher
             }
         }
 
+        /// <summary>全选 / 全不选：有搜索关键字时只作用于匹配出来的项，没搜索才作用于全部。</summary>
         private void SetAllItems(bool on)
         {
+            string kw = SearchKeyword();
             lock (_itemLock)
                 foreach (CleanItem it in _items)
-                    if (it.Chk != null) it.Chk.IsChecked = on;
+                    if (it.Chk != null && MatchItem(it, kw)) it.Chk.IsChecked = on;
             UpdateResultCount();
         }
 
         private void ClearItems()
         {
             lock (_itemLock) _items.Clear();
+            if (_search != null && _search.Text.Length > 0) _search.Text = "";   // 触发 TextChanged → RefreshResults
             _resultList.Children.Clear();
             _resultSv.Visibility = Visibility.Collapsed;
             UpdateResultCount();

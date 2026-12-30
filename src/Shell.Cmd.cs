@@ -371,6 +371,24 @@ namespace UwfTeacher
                 Wui.PillSet(_busyPill, "空闲", Wui.KTextMut, Wui.KCardSub);
                 SetProgressActivity("执行结束：成功 " + ok + " 台，失败 " + bad + " 台");
                 LogLine("命令执行结束：成功 " + ok + " 台，失败 " + bad + " 台。");
+                // 执行完弹窗告知结果：成功/失败一眼可见，不用翻日志
+                if (bad == 0)
+                {
+                    Wui.Message(_owner, "执行成功", "命令已在 " + ok + " 台学生机上执行成功。");
+                }
+                else
+                {
+                    string detail = "";
+                    foreach (KeyValuePair<Machine, UwfResult> kv in results)
+                    {
+                        if (kv.Value.Ok) continue;
+                        if (detail.Length > 0) detail += "\r\n";
+                        detail += kv.Key.Name + "：" + Wui.Short(kv.Value.All, 160);
+                    }
+                    Wui.Message(_owner, "执行失败",
+                        "命令执行结束：成功 " + ok + " 台，失败 " + bad + " 台。" +
+                        (detail.Length > 0 ? "\r\n\r\n" + detail : ""));
+                }
             };
             _runner.Start(t);
         }
@@ -975,31 +993,33 @@ namespace UwfTeacher
 
             Window w = new Window();
             Grid body;
-            Wui.Frame(w, "打开程序", out body, 420, 0, false);
+            Wui.Frame(w, "打开程序", out body, 460, 0, false);
             w.SizeToContent = SizeToContent.Height;
             Wui.Center(w, _owner);
             StackPanel p = new StackPanel();
             p.Margin = new Thickness(Wui.Space.Xxl, Wui.Space.Sm, Wui.Space.Xxl, Wui.Space.Xxl);
             p.Children.Add(Wui.Text("在勾选的学生机桌面打开：", Wui.SizeBody, false, Wui.KText));
 
-            // 内置程序固定最前
+            // 内置程序固定最前：三个一排（窗口太窄时才会折行）
+            WrapPanel row = new WrapPanel();
             for (int i = 0; i < names.Length; i++)
             {
                 int idx = i;
                 WinButton b = Wui.Button(names[i]);
-                b.Padding = new Thickness(0, 7, 0, 8);
-                b.HorizontalAlignment = HorizontalAlignment.Stretch;
-                if (i > 0) b.Margin = new Thickness(0, Wui.Space.Sm, 0, 0);
+                b.Padding = new Thickness(16, 7, 16, 8);
+                b.Margin = new Thickness(0, 0, Wui.Space.Sm, Wui.Space.Sm);
                 b.Click += delegate { w.Close(); LaunchProgram(names[idx], cmds[idx]); };
-                p.Children.Add(b);
+                row.Children.Add(b);
             }
+            p.Children.Add(row);
 
-            // 已扫描并缓存的程序：直接列出，不再每台重扫
+            // 已扫描并缓存的程序：超过 5 个就出现滚动条，不用每次重扫
             if (_settings.ProgramQuicks.Count > 0)
             {
                 TextBlock cachedLab = Wui.Text("已扫描的程序（点开即用，不用再扫）", Wui.SizeCap, false, Wui.KTextMut);
                 cachedLab.Margin = new Thickness(0, Wui.Space.Lg, 0, 0);
                 p.Children.Add(cachedLab);
+                StackPanel list = new StackPanel();
                 foreach (ProgramQuick q in _settings.ProgramQuicks)
                 {
                     WinButton b = Wui.Button(q.Name);
@@ -1008,8 +1028,15 @@ namespace UwfTeacher
                     b.Margin = new Thickness(0, Wui.Space.Sm, 0, 0);
                     b.ToolTip = q.Command;
                     b.Click += delegate { w.Close(); LaunchProgram(q.Name, q.Command); };
-                    p.Children.Add(b);
+                    list.Children.Add(b);
                 }
+                ScrollViewer sv = new ScrollViewer();
+                sv.MaxHeight = 210;   // 约 5 个按钮的高度，再多就滚动
+                sv.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+                sv.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
+                sv.Margin = new Thickness(0, Wui.Space.Xs, 0, 0);
+                sv.Content = list;
+                p.Children.Add(sv);
             }
 
             // 扫描入口：把学生机上的程序扫出来，选一个加入上面的列表（下次直接用）
@@ -1017,8 +1044,23 @@ namespace UwfTeacher
             scan.Padding = new Thickness(0, 7, 0, 8);
             scan.HorizontalAlignment = HorizontalAlignment.Stretch;
             scan.Margin = new Thickness(0, Wui.Space.Lg, 0, 0);
-            scan.Click += delegate { ScanAndPickProgram(w); };
             p.Children.Add(scan);
+
+            // 扫描中的状态行：转圈 + 文字，避免点了没反应
+            StackPanel statusRow = new StackPanel();
+            statusRow.Orientation = Orientation.Horizontal;
+            statusRow.Visibility = Visibility.Collapsed;
+            statusRow.Margin = new Thickness(0, Wui.Space.Sm, 0, 0);
+            TextBlock sp = Wui.Spinner(Wui.SizeCap, Wui.KAccent);
+            sp.Margin = new Thickness(0, 0, Wui.Space.Sm, 0);
+            sp.VerticalAlignment = VerticalAlignment.Center;
+            statusRow.Children.Add(sp);
+            TextBlock statusText = Wui.Text("正在扫描学生机程序…", Wui.SizeCap, false, Wui.KTextMut);
+            statusText.VerticalAlignment = VerticalAlignment.Center;
+            statusRow.Children.Add(statusText);
+            p.Children.Add(statusRow);
+
+            scan.Click += delegate { ScanAndPickProgram(w, scan, statusRow); };
             TextBlock hint = Wui.Text("扫描只在第一台勾选的学生机上进行，选中的程序会记住，下次不用再扫。", Wui.SizeCap, false, Wui.KTextMut);
             hint.Margin = new Thickness(0, Wui.Space.Sm, 0, 0);
             hint.TextWrapping = TextWrapping.Wrap;
@@ -1028,13 +1070,16 @@ namespace UwfTeacher
             w.ShowDialog();
         }
 
-        /// <summary>扫描第一台勾选学生机的开始菜单程序，弹出列表让老师选一个，选中的加入缓存并启动。</summary>
-        private void ScanAndPickProgram(Window owner)
+        /// <summary>扫描第一台勾选学生机的开始菜单程序，弹出列表让老师选一个：点程序名直接执行，点右侧图标添加到快捷操作。</summary>
+        private void ScanAndPickProgram(Window owner, WinButton scanBtn, StackPanel statusRow)
         {
             Machine m = FirstChecked();
             if (m == null) { Wui.Message(owner, "提示", "请先勾选一台计算机，用它来扫描学生机程序。"); return; }
 
-            // 扫描是远程操作，可能几秒到几十秒：后台跑，不冻结界面
+            // 扫描是远程操作，可能几秒到几十秒：后台跑，不冻结界面；按钮变灰 + 转圈，让老师知道点了
+            scanBtn.IsEnabled = false;
+            scanBtn.Content = "正在扫描，请稍候…";
+            statusRow.Visibility = Visibility.Visible;
             owner.Cursor = System.Windows.Input.Cursors.Wait;
             RemoteTarget tg = TargetFor(m);
             System.Threading.Tasks.Task.Factory.StartNew(delegate
@@ -1044,6 +1089,9 @@ namespace UwfTeacher
                 Dispatcher.BeginInvoke(new Action(delegate
                 {
                     owner.Cursor = System.Windows.Input.Cursors.Arrow;
+                    scanBtn.IsEnabled = true;
+                    scanBtn.Content = "扫描学生机已有程序…";
+                    statusRow.Visibility = Visibility.Collapsed;
                     OnProgramScanned(owner, m, links, err);
                 }));
             });
@@ -1065,36 +1113,59 @@ namespace UwfTeacher
             Wui.Center(picker, owner);
             StackPanel pp = new StackPanel();
             pp.Margin = new Thickness(Wui.Space.Xxl, Wui.Space.Sm, Wui.Space.Xxl, Wui.Space.Xxl);
-            pp.Children.Add(Wui.Text("在「" + m.DisplayName + "」上扫描到 " + links.Count + " 个程序，点一个就在学生机打开（并记住，下次直接用）：", Wui.SizeCap, false, Wui.KTextMut));
+            pp.Children.Add(Wui.Text("在「" + m.DisplayName + "」上扫描到 " + links.Count + " 个程序，点程序名直接打开，点右侧 ＋ 添加到快捷操作：", Wui.SizeCap, false, Wui.KTextMut));
             ScrollViewer sv = new ScrollViewer();
             sv.MaxHeight = 300;
             sv.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
             sv.Margin = new Thickness(0, Wui.Space.Md, 0, 0);
             StackPanel list = new StackPanel();
+            bool added = false;   // 有程序被加入快捷操作：关掉后重开主弹窗刷新列表
             foreach (Remote.RemoteLinkInfo l in links)
             {
+                // 启动命令：start "" "<exe>" <args>；路径加引号，参数原样
+                string cmd = "start \"\" \"" + l.TargetPath + "\"";
+                if (l.Args.Length > 0) cmd += " " + l.Args;
+
+                Grid row = new Grid();
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                row.Margin = new Thickness(0, Wui.Space.Sm, 0, 0);
+
+                // 程序名：点它直接执行（不加到快捷）
                 WinButton b = Wui.Button(l.Name);
                 b.Padding = new Thickness(0, 7, 0, 8);
                 b.HorizontalAlignment = HorizontalAlignment.Stretch;
-                b.Margin = new Thickness(0, Wui.Space.Sm, 0, 0);
                 b.ToolTip = l.TargetPath;
                 b.Click += delegate
                 {
-                    // 拼启动命令：start "" "<exe>" <args>；路径加引号，参数原样
-                    string cmd = "start \"\" \"" + l.TargetPath + "\"";
-                    if (l.Args.Length > 0) cmd += " " + l.Args;
-                    // 记住到设置：同名覆盖
+                    picker.Close();
+                    owner.Close();   // 关掉「打开程序」主弹窗，直接开始下发
+                    LaunchProgram(l.Name, cmd);
+                };
+                row.Children.Add(b);
+
+                // 右侧图标按钮：添加到快捷操作（记住路径，下次直接用）
+                WinButton add = Wui.Button("");
+                add.Content = Wui.Icon("plus", Wui.KAccent, 14);
+                add.Padding = new Thickness(9, 7, 9, 7);
+                add.Margin = new Thickness(Wui.Space.Sm, 0, 0, 0);
+                add.ToolTip = "添加到快捷操作";
+                add.Click += delegate
+                {
                     _settings.ProgramQuicks.RemoveAll(delegate(ProgramQuick x) { return x.Name == l.Name; });
                     ProgramQuick q = new ProgramQuick();
                     q.Name = l.Name;
                     q.Command = cmd;
                     _settings.ProgramQuicks.Add(q);
                     SettingsStore.Save(_settings);
-                    picker.Close();
-                    owner.Close();   // 关掉「打开程序」主弹窗，直接开始下发
-                    LaunchProgram(l.Name, cmd);
+                    added = true;
+                    add.IsEnabled = false;
+                    add.Content = Wui.Icon("check", Wui.KGreen, 14);
+                    add.ToolTip = "已添加到快捷操作";
                 };
-                list.Children.Add(b);
+                Grid.SetColumn(add, 1);
+                row.Children.Add(add);
+                list.Children.Add(row);
             }
             sv.Content = list;
             pp.Children.Add(sv);
@@ -1106,6 +1177,12 @@ namespace UwfTeacher
             pp.Children.Add(close);
             pbody.Children.Add(pp);
             picker.ShowDialog();
+            // 有程序被加入快捷操作：关掉主弹窗再重开一次，让「已扫描的程序」列表立即显示新项
+            if (added && owner.IsVisible)
+            {
+                owner.Close();
+                QuickProgram();
+            }
         }
 
         /// <summary>取第一台勾选的学生机；没勾就返回 null（扫描需要一台机器做模板）。</summary>
