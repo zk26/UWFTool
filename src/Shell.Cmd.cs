@@ -49,7 +49,7 @@ namespace UwfTeacher
         private readonly List<Machine> _candidates = new List<Machine>();
         private readonly Dictionary<Machine, CheckBox> _checks = new Dictionary<Machine, CheckBox>();
         private TextBlock _machineCount;
-        private StackPanel _machineList;
+        private UniformGrid _machineList;           // 四列铺开显示
         private TextBox _cmdBox;
         private TextBox _timeout;
         private System.Windows.Controls.RadioButton _cmdRadio;
@@ -147,7 +147,7 @@ namespace UwfTeacher
             mSv.MaxHeight = 160;
             mSv.Margin = new Thickness(0, Wui.Space.Sm, 0, 0);
             mSv.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
-            _machineList = new StackPanel();
+            _machineList = new UniformGrid { Columns = 4 };   // 机器多时四列铺开，列表可滚动；内容由 SetCandidates 填充
             Border mListCard = Wui.PanelCard(_machineList);
             mListCard.Padding = new Thickness(Wui.Space.Md, Wui.Space.Xs, Wui.Space.Md, Wui.Space.Xs);
             mSv.Content = mListCard;
