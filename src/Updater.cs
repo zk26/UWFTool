@@ -37,12 +37,31 @@ namespace UwfTeacher
         /// <summary>便携版更新时引导的下载页。</summary>
         private const string UpdatePage = "https://github.com/zk26/UWFTool/releases/latest";
 
+        /// <summary>%TEMP% 下的更新下载目录名（下载与清理共用）。</summary>
+        private const string UpdateDirName = "UWFToolUpdate";
+
         static Updater()
         {
             try
             {
                 // 部分 Win7/老系统默认没开 TLS1.2，GitHub/Gitee 全要它
                 ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;
+            }
+            catch { }
+        }
+
+        // ---------------------------------------------------------------- 临时目录清理
+
+        /// <summary>启动时清掉上次更新留在 %TEMP%\UWFToolUpdate 的安装包。
+        /// Inno 安装程序不会删除自己的源文件，不清的话每次自动更新都攒一个 Setup exe。
+        /// 能走到这里说明旧安装包早已运行完毕（无锁），整个目录删掉即可；
+        /// 本次会话刚下载还没装的包不受影响——那是更新流程自己用的，装完靠下一次启动清。</summary>
+        public static void CleanupTemp()
+        {
+            try
+            {
+                string dir = Path.Combine(Path.GetTempPath(), UpdateDirName);
+                if (Directory.Exists(dir)) Directory.Delete(dir, true);
             }
             catch { }
         }
@@ -496,7 +515,7 @@ namespace UwfTeacher
             Grid.SetRow(cancel, 3);
             body.Children.Add(cancel);
 
-            string dir = Path.Combine(Path.GetTempPath(), "UWFToolUpdate");
+            string dir = Path.Combine(Path.GetTempPath(), UpdateDirName);
             string setupPath = Path.Combine(dir, "UWFtool-Setup-v" + rel.Ver + ".exe");
             bool[] cancelled = new bool[1];
             cancel.Click += delegate { cancelled[0] = true; w.Close(); };

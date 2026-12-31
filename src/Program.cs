@@ -41,6 +41,8 @@ namespace UwfTeacher
 
             try
             {
+                // 上次更新下载的安装包已运行完毕，清掉残留（Inno 不会删自己的源文件）
+                Updater.CleanupTemp();
                 // 渲染层：WPF 纯代码（无 XAML）；业务层不动。
                 System.Windows.Application app = new System.Windows.Application();
                 app.DispatcherUnhandledException += delegate(object s, System.Windows.Threading.DispatcherUnhandledExceptionEventArgs e)
